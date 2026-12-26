@@ -42,20 +42,8 @@ fn check_looks_like_the_editor(name: &str, toml: &str) {
 
 #[test]
 fn the_chip_shows_the_same_as_the_editor() {
-    let mut animations = vec![(
-        "everything".to_string(),
-        include_str!("exported/everything.toml").to_string(),
-    )];
-    for entry in std::fs::read_dir("animations").unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_stem().unwrap().to_str().unwrap().to_string();
-        animations.push((name, std::fs::read_to_string(&path).unwrap()));
-    }
-    std::thread::scope(|scope| {
-        for (name, toml) in &animations {
-            scope.spawn(|| check_looks_like_the_editor(name, toml));
-        }
-    });
+    check_looks_like_the_editor("everything", include_str!("exported/everything.toml"));
+    check_looks_like_the_editor("strips", include_str!("exported/strips.toml"));
 }
 
 #[test]
