@@ -51,14 +51,17 @@ impl From<io::Error> for Error {
 
 impl Stored {
     pub fn animation(&self) -> Result<Animation, Error> {
-        let animation = Animation::from_toml(&self.text).map_err(Error::Invalid)?;
-        Player::new(&animation).map_err(Error::Invalid)?;
-        Ok(animation)
+        Ok(self.parse()?.0)
     }
 
     pub fn player(&self) -> Result<Player, Error> {
+        Ok(self.parse()?.1)
+    }
+
+    pub fn parse(&self) -> Result<(Animation, Player), Error> {
         let animation = Animation::from_toml(&self.text).map_err(Error::Invalid)?;
-        Player::new(&animation).map_err(Error::Invalid)
+        let player = Player::new(&animation).map_err(Error::Invalid)?;
+        Ok((animation, player))
     }
 }
 

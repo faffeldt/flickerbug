@@ -3,6 +3,9 @@
 pub mod animation;
 pub mod export;
 mod formula;
+mod glsl;
+mod image;
+mod layout;
 pub mod mcp;
 pub mod player;
 mod runtime;

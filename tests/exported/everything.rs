@@ -6,6 +6,7 @@ use runtime::*;
 
 pub const WIDTH: usize = 9;
 pub const HEIGHT: usize = 5;
+pub const LEDS: usize = 45;
 pub const DURATION_MS: u32 = 2000;
 
 /// Draws the looping animation at `t_ms` into `leds`, row by row from the top left.
@@ -35,9 +36,10 @@ pub fn render(t_ms: u32, leds: &mut [RGB8]) {
     let layer_2_blank: &[&str] = &[
     ];
 
-    for (i, led) in leds.iter_mut().enumerate().take(WIDTH * HEIGHT) {
-        let x = (i % WIDTH) as f32;
-        let y = (i / WIDTH) as f32;
+    for (i, led) in leds.iter_mut().enumerate().take(LEDS) {
+        let [x, y] = [(i % WIDTH) as f32, (i / WIDTH) as f32];
+        let index = i as f32;
+        let leds = LEDS as f32;
         let below = rgb(0.0, 0.0, 0.0);
         // "numbers"
         let below: Color = {

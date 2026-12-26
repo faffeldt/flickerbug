@@ -1,6 +1,6 @@
 # flickerbug
 
-An editor for LED matrix animations that you and your coding agent use together.
+An editor for LED panel and strip animations that you and your coding agent use together.
 
 You adjust layers, params and keyframes in the browser.
 Your local agent does the same over MCP and can render the animation to look at its own work.
@@ -9,12 +9,12 @@ The result exports as plain `no_std` Rust.
 ## Start
 
 ```sh
-cargo run
+cargo run --release
 ```
 
 Open <http://localhost:4242>.
 Animations are TOML files in `animations`.
-Use `cargo run -- path/to/animations 5000` for another directory and port.
+Use `cargo run --release -- path/to/animations 5000` for another directory and port.
 
 ## Connect an agent
 
@@ -46,13 +46,27 @@ The format, variables and functions are described in [`src/guide.md`](src/guide.
 Formulas are a small subset of Rust.
 The export contains them unchanged, next to the same maths code that the editor runs.
 
-## Use the export
+## Panels and strips
 
-Save the output of Export Rust as a module and add the crates `rgb` and `libm`:
+`width` and `height` alone describe a full panel, or a straight strip with a height of 1.
+For any other shape, add strips: each one spreads its LEDs evenly along a line with corners.
+
+```toml
+[[strips]]
+leds = 60
+path = [[0.0, 0.0], [15.0, 0.0], [15.0, 7.5]]
+```
+
+Up to 1,048,576 LEDs are possible, for example 1024 × 1024.
+The browser needs WebGL 2 and draws them on the GPU.
+
+## Use the Rust export
+
+Save the output of Export, Rust as a module and add the crates `rgb` and `libm`:
 
 ```rust
 ring::render(t_ms, &mut leds);
 ```
 
-`leds` is a `[RGB8]` slice, stored row by row from the top left.
+`leds` is a `[RGB8]` slice, stored row by row from the top left, or in the order of the strips.
 Wiring order, brightness and gamma correction are up to the firmware.

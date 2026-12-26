@@ -18,14 +18,41 @@ use serde::{Deserialize, Serialize};
 use crate::{
     animation::Animation,
     export,
+    glsl::{self, Shader},
     mcp::Mcp,
+    player::Player,
     store::{Error, Store},
 };
 
 #[derive(Serialize)]
 struct Opened {
-    revision: String,
     animation: Animation,
+    scene: Scene,
+}
+
+/// What the browser needs to draw a revision on its own.
+#[derive(Serialize)]
+struct Scene {
+    revision: String,
+    shader: String,
+    bitmaps: String,
+    positions: Option<Vec<[f32; 2]>>,
+    leds: usize,
+    dot: f32,
+}
+
+impl Scene {
+    fn new(revision: String, player: Player) -> Self {
+        let Shader { source, bitmaps } = glsl::shader(&player);
+        Self {
+            revision,
+            shader: source,
+            bitmaps,
+            leds: player.layout.leds,
+            dot: player.layout.dot,
+            positions: player.layout.positions,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -54,9 +81,15 @@ pub fn router(store: Arc<Store>) -> Router {
     );
     Router::new()
         .route("/", get(Html(include_str!("editor.html"))))
+        .route(
+            "/view.js",
+            get((
+                [(header::CONTENT_TYPE, "text/javascript")],
+                include_str!("view.js"),
+            )),
+        )
         .route("/api/animations", get(list))
         .route("/api/animations/{name}", get(open).put(save))
-        .route("/api/animations/{name}/frames", get(frames))
         .route("/api/animations/{name}/rust", get(rust))
         .with_state(store)
         .route_service("/mcp", mcp)
@@ -81,16 +114,22 @@ async fn list(State(store): State<Arc<Store>>) -> Result<Json<Vec<String>>, Erro
     store.list().map(Json)
 }
 
+/// Answers 304 without a body if the browser already has the current revision, because it asks often.
 async fn open(
     State(store): State<Arc<Store>>,
     Path(name): Path<String>,
-) -> Result<Json<Opened>, Error> {
+    headers: HeaderMap,
+) -> Result<Response, Error> {
     let stored = store.read(&name)?;
-    let animation = stored.animation()?;
-    Ok(Json(Opened {
-        revision: stored.revision,
-        animation,
-    }))
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|known| known == stored.revision.as_str())
+    {
+        return Ok(StatusCode::NOT_MODIFIED.into_response());
+    }
+    let (animation, player) = stored.parse()?;
+    let scene = Scene::new(stored.revision, player);
+    Ok(Json(Opened { animation, scene }).into_response())
 }
 
 async fn save(
@@ -100,15 +139,10 @@ async fn save(
         revision,
         animation,
     }): Json<Save>,
-) -> Result<String, Error> {
-    store.write(&name, &animation.to_toml(), revision.as_deref())
-}
-
-async fn frames(
-    State(store): State<Arc<Store>>,
-    Path(name): Path<String>,
-) -> Result<Vec<u8>, Error> {
-    Ok(store.read(&name)?.player()?.loop_bytes())
+) -> Result<Json<Scene>, Error> {
+    let player = Player::new(&animation).map_err(Error::Invalid)?;
+    let revision = store.write(&name, &animation.to_toml(), revision.as_deref())?;
+    Ok(Json(Scene::new(revision, player)))
 }
 
 async fn rust(State(store): State<Arc<Store>>, Path(name): Path<String>) -> Result<String, Error> {
