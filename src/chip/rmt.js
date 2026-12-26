@@ -1,5 +1,7 @@
 // The RMT, which turns a list of durations into a signal. Only what is needed to send on the first channel.
 
+import { LATCH_TICKS } from "./strip.js";
+
 const APB_CLOCK_TICKS = 6; // 80 MHz.
 const WORDS_PER_BLOCK = 48;
 const WORDS = 4 * WORDS_PER_BLOCK;
@@ -118,6 +120,12 @@ export class Rmt {
 
   /// Sends everything that is over by `now`.
   advance(now) {
+    if (!this.#isSending) {
+      this.#output(false, now - this.#idleSince);
+      this.#idleSince = now;
+      this.next = Infinity;
+      return;
+    }
     const [size, step] = [this.#size, this.#step];
     while (this.#isSending) {
       const word = this.#memory[this.#position];
@@ -130,7 +138,7 @@ export class Rmt {
         this.#isSending = false;
         this.#idleSince = this.#time;
         this.#raw |= TX_END;
-        this.next = Infinity;
+        this.next = this.#time + LATCH_TICKS;
         return;
       }
       this.#position = this.#follow(this.#position, size);

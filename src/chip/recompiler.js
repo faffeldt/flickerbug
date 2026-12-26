@@ -50,7 +50,7 @@ const MULTIPLY_HIGH = {
 const DIVIDE = { div: op.div_s, divu: op.div_u, rem: op.rem_s, remu: op.rem_u };
 
 const SYSTEM_OPS = Object.fromEntries([
-  "illegal", "ecall", "ebreak", "wfi", "mret", "fence.i", "csrrw", "csrrs", "csrrc", "csrrwi", "csrrsi", "csrrci",
+  "illegal", "ecall", "ebreak", "wfi", "mret", "csrrw", "csrrs", "csrrc", "csrrwi", "csrrsi", "csrrci",
 ].map((name) => [name, true]));
 
 const TRANSLATED_TYPE = 0, LOAD_TYPE = 1, STORE_TYPE = 2, FIND_TYPE = 3, DISPATCH_TYPE = 4;
@@ -298,7 +298,8 @@ class Translation {
       const { last } = block;
       if (last.rd && last.ends && !(last.op in SYSTEM_OPS)) {
         const changes = last.to === undefined ? ALL : this.context.changesOf(last.to);
-        this.blocks[this.indexOf.get(last.next)].states.push({ cached: state.cached & ~changes, dirty: 0 });
+        const after = this.blocks[this.indexOf.get(last.next)];
+        after?.states.push({ cached: state.cached & ~changes, dirty: 0 }); // Without one another function follows.
       }
     }
   }
@@ -532,7 +533,7 @@ class Translation {
     } else if (name in DIVIDE) {
       this.divide(name, rs1, rs2);
       this.write(rd);
-    } else if (name !== "fence") {
+    } else if (!name.startsWith("fence")) {
       throw new Error(`cannot translate ${name}`);
     }
   }
@@ -599,26 +600,17 @@ export class Recompiler {
   table = new WebAssembly.Table({ element: "anyfunc", initial: 1 });
   /// By the address where they start: the index in the table, the entry and the registers they change.
   #functions = new Map();
-  /// The same for every place a dispatcher can go to, as in the memory at `ENTRIES`.
-  #entries = new Map();
   #fetch;
   #imports;
 
   /// `fetch` reads the 32 bits at an address, `load` and `store` do what is not a plain memory access.
   constructor({ fetch, load, store }) {
     this.#fetch = fetch;
-    this.#imports = { load, store, find: (pc) => this.#find(pc), memory: this.memory, table: this.table };
+    this.#imports = { load, store, find: (pc) => this.#translate(pc), memory: this.memory, table: this.table };
     const imports = IMPORTS.slice(0, DISPATCH);
     const functions = [{ type: DISPATCH_TYPE, locals: 1, code: dispatcher(), name: "dispatch" }];
     this.dispatch = this.#instantiate({ imports, functions }).dispatch;
     this.#imports.dispatch = this.dispatch;
-  }
-
-  /// Forgets everything outside of the flash, because the code there was changed.
-  forgetRam() {
-    const isFlash = ([pc]) => pc - CODE_START >>> 0 < CODE_SIZE;
-    this.#functions = new Map([...this.#functions].filter(isFlash));
-    this.#entries = new Map([...this.#entries].filter(isFlash));
   }
 
   #instantiate(parts) {
@@ -626,12 +618,7 @@ export class Recompiler {
     return new WebAssembly.Instance(module, { chip: this.#imports }).exports;
   }
 
-  #find(pc) {
-    pc >>>= 0;
-    if (!this.#entries.has(pc)) this.#translate(pc);
-    return this.#entries.get(pc);
-  }
-
+  /// Translates everything that can be reached from `start` and returns its entry.
   #translate(start) {
     const explored = exploreAll(start, this.#fetch, this.#functions);
     const changes = findChanges(explored, this.#functions);
@@ -652,19 +639,17 @@ export class Recompiler {
       name: from.toString(16),
     }));
     const exports = this.#instantiate({ imports: IMPORTS, functions });
-    const map = new Uint32Array(this.memory.buffer, ENTRIES);
+    const map = new Uint32Array(this.memory.buffer, ENTRIES); // Ignores what is outside of the flash.
     starts.forEach((from, i) => {
       const { translation, entry } = translations.get(from);
       const tableIndex = firstIndex + i;
       this.table.set(tableIndex, exports[from.toString(16)]);
       this.#functions.set(from, { tableIndex, entry, changes: changes.get(from) });
       for (const [block, number] of translation.entryOf) {
-        const pc = translation.blocks[block].start;
-        const found = tableIndex << 16 | number;
-        if (this.#entries.has(pc) && pc !== from) continue;
-        this.#entries.set(pc, found);
-        if (pc - CODE_START >>> 0 < CODE_SIZE) map[pc - CODE_START >>> 1] = found;
+        const place = translation.blocks[block].start - CODE_START >>> 1;
+        if (block === translation.indexOf.get(from) || !map[place]) map[place] = tableIndex << 16 | number;
       }
     });
+    return firstIndex << 16 | translations.get(start).entry;
   }
 }
