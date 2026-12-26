@@ -3,7 +3,7 @@
 import { TICKS_PER_US } from "./clock.js";
 
 const ONE_TICKS = 0.55 * TICKS_PER_US; // The signal is high for longer than that for a one.
-const LATCH_TICKS = 280 * TICKS_PER_US; // Low for that long shows the new colours.
+export const LATCH_TICKS = 280 * TICKS_PER_US; // Low for that long shows the new colours.
 
 export class Strip {
   /// What the LEDs show: red, green, blue and alpha each.

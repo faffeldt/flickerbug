@@ -12,8 +12,6 @@ import { Strip } from "./strip.js";
 
 const BOOT_MAGIC = 0xaedb041d;
 const BOOT_START = CODE_START + 8;
-const CONST_START = 0x3c000000;
-const CODE_RAM_START = 0x40380000; // The same RAM as at RAM_START.
 
 const DEVICES_START = 0x60000000;
 const DEVICES_SIZE = 0xd1000;
@@ -79,7 +77,7 @@ export class Chip {
     const { buffer } = this.#recompiler.memory;
     this.#memory = new DataView(buffer);
     this.#registers = new Int32Array(buffer, REGISTERS, 32);
-    new Uint8Array(buffer).set(image, WINDOW + CONST_START - WINDOW_START);
+    new Uint8Array(buffer).set(image, WINDOW);
     const magic = new DataView(image.buffer, image.byteOffset);
     if (image.length < 8 || magic.getUint32(0, true) !== BOOT_MAGIC || magic.getUint32(4, true) !== BOOT_MAGIC) {
       throw new Error("This is not an image that the chip can start.");
@@ -95,8 +93,7 @@ export class Chip {
     this.#pc = BOOT_START;
     this.#isSleeping = false;
     this.#control = new Map([[CSR.mstatus, MACHINE]]);
-    new Uint8Array(this.#memory.buffer, this.#place(RAM_START), RAM_SIZE).fill(0);
-    this.#recompiler.forgetRam();
+    new Uint8Array(this.#memory.buffer, WINDOW + RAM_START - WINDOW_START, RAM_SIZE).fill(0);
 
     this.strip = new Strip(this.#leds);
     this.#rmt = new Rmt((isHigh, ticks) => {
@@ -115,7 +112,6 @@ export class Chip {
   /// Runs until then, or slightly longer because instructions are not interrupted.
   run(until) {
     while (this.now < until) {
-      if (this.#rmt.next <= this.now) this.#rmt.advance(this.now);
       const line = this.#pendingLine();
       if (line) {
         this.#isSleeping = false;
@@ -124,11 +120,11 @@ export class Chip {
       const end = Math.min(until, this.#rmt.next, this.now + LONGEST_RUN);
       if (this.#isSleeping) {
         this.slept += end - this.now;
-        this.now = end;
+        this.#arrive(end);
         continue;
       }
       const [pc, budget] = this.#recompiler.dispatch(this.#pc, NEVER, this.#budgetUntil(end));
-      this.now = this.#timeAt(budget);
+      this.#arrive(this.#timeAt(budget));
       this.#pc = pc;
       if (pc & SYSTEM) this.#system(pc - SYSTEM);
     }
@@ -146,60 +142,43 @@ export class Chip {
     return cycles;
   }
 
+  #arrive(time) {
+    this.now = time;
+    if (this.#rmt.next <= time) this.#rmt.advance(time);
+  }
+
   #timeAt(budget) {
     return this.#end - budget * this.#cycle;
   }
 
   // Memory
 
-  /// Where an address of the flash or the RAM is in the WebAssembly memory.
-  #place(address) {
-    if (address - RAM_START >>> 0 < RAM_SIZE) return WINDOW + address - WINDOW_START;
-    if (address - CODE_RAM_START >>> 0 < RAM_SIZE) return WINDOW + address - CODE_RAM_START + RAM_START - WINDOW_START;
-    if (address - CODE_START >>> 0 < CODE_SIZE) return WINDOW + address - CODE_START + CONST_START - WINDOW_START;
-    return undefined;
+  /// The instruction at an address. Outside of the flash that is 0, which is an illegal one.
+  #fetch(address) {
+    const offset = address - CODE_START;
+    return offset >= 0 && offset < CODE_SIZE ? this.#memory.getInt32(WINDOW + offset, true) : 0;
   }
 
-  #fetch(address) {
-    const place = this.#place(address);
-    return place === undefined ? 0 : this.#memory.getInt32(place, true); // 0 is an illegal instruction.
-  }
+  // Translated code accesses the RAM and constants in the flash on its own, so these are only for devices.
 
   #load(address, kind, budget) {
-    const place = this.#place(address);
-    if (place === undefined) {
-      if (address - DEVICES_START >>> 0 >= DEVICES_SIZE) {
-        throw new Error(`The chip crashed: it read from ${hex(address)}, where nothing is.`);
-      }
-      this.now = this.#timeAt(budget);
-      const word = this.#readDevice(address & ~3) >> 8 * (address & 3);
-      return [word << 24 >> 24, word << 16 >> 16, word, , word & 0xff, word & 0xffff][kind];
+    if (address - DEVICES_START >>> 0 >= DEVICES_SIZE) {
+      throw new Error(`The chip crashed: it read from ${hex(address)}, where nothing is.`);
     }
-    switch (kind) {
-      case 0: return this.#memory.getInt8(place);
-      case 1: return this.#memory.getInt16(place, true);
-      case 2: return this.#memory.getInt32(place, true);
-      case 4: return this.#memory.getUint8(place);
-      default: return this.#memory.getUint16(place, true);
-    }
+    this.#arrive(this.#timeAt(budget));
+    const word = this.#readDevice(address & ~3) >> 8 * (address & 3);
+    return [word << 24 >> 24, word << 16 >> 16, word, , word & 0xff, word & 0xffff][kind];
   }
 
   #store(address, value, size, budget) {
-    if (address - DEVICES_START >>> 0 < DEVICES_SIZE && size === 4) {
-      this.now = this.#timeAt(budget);
-      this.#writeDevice(address, value >>> 0);
-      // This can change when the next event is, or make an interrupt pending.
-      if (this.#pendingLine()) return this.#budgetUntil(this.now);
-      return this.#budgetUntil(Math.min(this.#end, this.#rmt.next));
-    }
-    if (address - CODE_RAM_START >>> 0 >= RAM_SIZE) {
+    if (address - DEVICES_START >>> 0 >= DEVICES_SIZE || size !== 4) {
       throw new Error(`The chip crashed: it wrote to ${hex(address)}, which is not possible.`);
     }
-    const place = this.#place(address);
-    if (size === 1) this.#memory.setInt8(place, value);
-    else if (size === 2) this.#memory.setInt16(place, value, true);
-    else this.#memory.setInt32(place, value, true);
-    return budget;
+    this.#arrive(this.#timeAt(budget));
+    this.#writeDevice(address, value >>> 0);
+    // This can change when the next event is, or make an interrupt pending.
+    if (this.#pendingLine()) return this.#budgetUntil(this.now);
+    return this.#budgetUntil(Math.min(this.#end, this.#rmt.next));
   }
 
   // Devices
@@ -272,9 +251,6 @@ export class Chip {
         this.#pc = this.#control.get(CSR.mepc);
         return;
       }
-      case "fence.i":
-        this.#recompiler.forgetRam();
-        return;
     }
     if (!op.startsWith("csrr")) throw new Error(`The chip crashed: ${op} instruction at ${hex(pc)}.`);
     const before = this.#control.get(imm) ?? 0;
