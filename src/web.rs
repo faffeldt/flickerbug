@@ -89,6 +89,7 @@ pub fn router(store: Arc<Store>) -> Router {
                 include_str!("view.js"),
             )),
         )
+        .route("/chip/{file}", get(chip))
         .route(
             "/favicon.svg",
             get((
@@ -118,6 +119,22 @@ async fn only_local(headers: HeaderMap, request: Request, next: Next) -> Respons
     } else {
         StatusCode::FORBIDDEN.into_response()
     }
+}
+
+/// The emulator, which runs in the browser.
+async fn chip(Path(file): Path<String>) -> Response {
+    let source = match file.as_str() {
+        "chip.js" => include_str!("chip/chip.js"),
+        "clock.js" => include_str!("chip/clock.js"),
+        "recompiler.js" => include_str!("chip/recompiler.js"),
+        "riscv.js" => include_str!("chip/riscv.js"),
+        "rmt.js" => include_str!("chip/rmt.js"),
+        "strip.js" => include_str!("chip/strip.js"),
+        "wasm.js" => include_str!("chip/wasm.js"),
+        "worker.js" => include_str!("chip/worker.js"),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(header::CONTENT_TYPE, "text/javascript")], source).into_response()
 }
 
 async fn list(State(store): State<Arc<Store>>) -> Result<Json<Vec<String>>, Error> {
@@ -175,18 +192,13 @@ async fn video(
 async fn firmware(
     State(store): State<Arc<Store>>,
     Path(name): Path<String>,
-) -> Result<Response, Error> {
+) -> Result<Vec<u8>, Error> {
     let animation = store.read(&name)?.animation()?;
-    let file = format!("attachment; filename=\"{name}.bin\"");
     let image = tokio::task::spawn_blocking(move || firmware::build(&name, &animation))
         .await
         .map_err(|error| Error::Invalid(error.to_string()))?
         .map_err(Error::Invalid)?;
-    let headers = [
-        (header::CONTENT_TYPE, "application/octet-stream".to_string()),
-        (header::CONTENT_DISPOSITION, file),
-    ];
-    Ok((headers, image).into_response())
+    Ok(image)
 }
 
 async fn rust(State(store): State<Arc<Store>>, Path(name): Path<String>) -> Result<String, Error> {

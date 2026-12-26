@@ -38,7 +38,7 @@
   #view { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; }
   canvas { background: #000; border-radius: 6px; cursor: pointer; max-width: 100%; }
   .caption { color: var(--muted); align-self: start; }
-  .caption[hidden], #wire[hidden] { display: none; }
+  .caption[hidden], #wire[hidden], #chip-status[hidden] { display: none; }
   #wire { flex: none; }
   #led { color: var(--muted); font-variant-numeric: tabular-nums; }
   #side { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
@@ -101,7 +101,11 @@
     <button id="play">Pause</button>
     <button id="forward" aria-label="Next frame">▶</button>
     <label><input id="time" type="number" min="0" aria-label="Time"> ms</label>
+    <label>Run on
+      <select id="device"><option value="">this computer</option><option value="chip">emulated ESP32-C3</option></select>
+    </label>
   </div>
+  <output id="chip-status" hidden title="The cycles per instruction are an estimate."></output>
   <output id="led">Click an LED to inspect it</output>
 </section>
 <section id="side">
@@ -178,6 +182,9 @@ let savedChanges = 0;
 let saving = false;
 let saveTimer = 0;
 let updateControls = [];
+let chip = null; // The worker with the emulated chip, if it is the one that draws.
+let chipColors = null;
+let isFlashing = false;
 
 const layer = () => doc.layers[layerIndex];
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
@@ -220,7 +227,8 @@ async function refreshNames() {
 
 async function open(next) {
   name = next;
-  doc = revision = scene = led = null;
+  doc = revision = scene = led = chipColors = null;
+  chip?.postMessage({ playing: false });
   layerIndex = time = changes = savedChanges = 0;
   undo = [];
   location.hash = name;
@@ -258,6 +266,7 @@ function show(next, { width, height, layers }) {
   } catch (error) {
     say(error.message);
   }
+  flash();
 }
 
 // Strips are visible twice: where they are, and as one straight line that wraps when it is too long.
@@ -343,6 +352,70 @@ async function poll() {
     say("The flickerbug server is not reachable.");
   }
   setTimeout(poll, POLL_MS);
+}
+
+// Emulated chip
+
+function useChip(isOn) {
+  chip?.terminate();
+  chip = chipColors = null;
+  $("chip-status").hidden = !isOn;
+  stale = true;
+  if (!isOn) return;
+  chip = new Worker("/chip/worker.js", { type: "module" });
+  chip.onmessage = ({ data: { uptimeMs, colors, status, error } }) => {
+    if (error) return stopChip(error);
+    if (status) showChipStatus(status);
+    if (colors) {
+      chipColors = colors;
+      stale = true;
+    }
+    if (playing && doc) {
+      time = uptimeMs % doc.duration_ms;
+      showTime();
+    }
+  };
+  chip.onerror = (event) => stopChip(event.message);
+  flash();
+}
+
+function stopChip(error) {
+  $("chip-status").textContent = "ESP32-C3: stopped";
+  say(error);
+}
+
+function showChipStatus({ fps, load, speed }) {
+  const limit = load > 0.98 ? "limited by the CPU" : "limited by the data line";
+  const slow = speed < 0.9 ? `, shown at ${speed.toFixed(1)}× speed` : "";
+  $("chip-status").textContent =
+    `ESP32-C3: ${fps.toFixed(fps < 10 ? 1 : 0)} fps, ${limit}, CPU ${Math.round(load * 100)} %${slow}`;
+}
+
+// Builds the firmware for what is shown now and starts the chip with it, again if there was a change in the meantime.
+async function flash() {
+  if (!chip || !scene || isFlashing) return;
+  isFlashing = true;
+  let built;
+  try {
+    do {
+      built = scene;
+      $("chip-status").textContent = "ESP32-C3: building the firmware…";
+      const response = await api(`/${name}/firmware`);
+      const image = response.ok ? await response.arrayBuffer() : null;
+      const error = response.ok ? null : await response.text();
+      if (!chip || built !== scene) continue;
+      if (error) {
+        stopChip(error);
+        continue;
+      }
+      chip.postMessage({ image, leds: scene.leds, at: time, playing });
+      $("chip-status").textContent = `ESP32-C3: ${playing ? "starting…" : "press Play to measure the speed"}`;
+    } while (chip && scene && built !== scene);
+  } catch {
+    stopChip("The firmware did not arrive.");
+  } finally {
+    isFlashing = false;
+  }
 }
 
 // Params
@@ -584,6 +657,7 @@ function render() {
 // Playback
 
 function setPlaying(next) {
+  if (playing !== next) chip?.postMessage({ playing: next });
   playing = next;
   $("play").textContent = playing ? "Pause" : "Play";
   stale = true;
@@ -592,6 +666,7 @@ function setPlaying(next) {
 function seek(at) {
   setPlaying(false);
   time = clamp(at, 0, doc.duration_ms);
+  chip?.postMessage({ at: time % doc.duration_ms, playing });
   showTime();
 }
 
@@ -624,7 +699,8 @@ function draw() {
       params[`layer${i}_${title.replaceAll("_", "U")}`] = valueAt(param, at());
     }
   });
-  const frame = { t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led };
+  const colors = chip && (chipColors?.length === scene.leds * 4 ? chipColors : new Uint8Array(scene.leds * 4));
+  const frame = { t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led, colors };
   const [color] = panes.map(({ view, shown }) => shown && view?.draw({ ...frame, shown }));
   if (!color) return;
   const [x, y] = scene.positions?.[led] ?? [led % scene.width, Math.floor(led / scene.width)];
@@ -638,7 +714,7 @@ const at = () => Math.floor(time) % doc.duration_ms;
 
 let lastTick = performance.now();
 function tick(now) {
-  if (doc && playing) {
+  if (doc && playing && !chip) {
     time = (time + now - lastTick) % doc.duration_ms;
     showTime();
   }
@@ -724,6 +800,8 @@ $("add-param").onsubmit = (event) => {
   renderParams();
 };
 
+$("device").onchange = () => useChip($("device").value === "chip");
+document.onvisibilitychange = () => chip?.postMessage({ playing: playing && !document.hidden });
 $("play").onclick = () => setPlaying(!playing);
 $("back").onclick = () => seek(Math.ceil(time / FRAME_MS - 1) * FRAME_MS);
 $("forward").onclick = () => seek(Math.floor(time / FRAME_MS + 1) * FRAME_MS);

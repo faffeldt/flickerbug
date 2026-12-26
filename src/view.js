@@ -103,6 +103,37 @@ export function createView(canvas) {
   let source = null;
   let scene = null;
 
+  // Rows of the texture that are not full need their own upload.
+  function uploadColors(colors) {
+    const rows = Math.floor(scene.leds / ROW);
+    const rest = scene.leds % ROW;
+    const put = (y, width, height, from) =>
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, colors, from * 4);
+    gl.activeTexture(gl.TEXTURE0 + COLORS);
+    if (rows) put(0, ROW, rows, 0);
+    if (rest) put(rows, rest, 1, rows * ROW);
+  }
+
+  function drawColors(t, progress, params) {
+    gl.viewport(0, 0, Math.min(scene.leds, ROW), Math.ceil(scene.leds / ROW));
+    gl.disable(gl.BLEND);
+    gl.useProgram(leds.program);
+    const at = leds.uniforms;
+    gl.uniform1f(at.width, scene.width);
+    gl.uniform1f(at.height, scene.height);
+    gl.uniform1f(at.leds, scene.leds);
+    gl.uniform1f(at.t, t);
+    gl.uniform1f(at.progress, progress);
+    gl.uniform1i(at.arranged, scene.positions ? 1 : 0);
+    gl.uniform1i(at.positions, POSITIONS);
+    gl.uniform1i(at.bitmaps, BITMAPS);
+    for (const [name, value] of Object.entries(params)) {
+      if (Array.isArray(value)) gl.uniform3fv(at[name] ?? null, value);
+      else gl.uniform1f(at[name] ?? null, value);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
   return {
     // `next` is the scene from the server plus the width and height it was made for.
     show(next) {
@@ -124,8 +155,9 @@ export function createView(canvas) {
 
     // `params` maps uniform names to a number or a list of three.
     // `shown` is how to lay out the dots: at their positions if `arranged`, otherwise row by row in wiring order.
+    // `colors` are red, green, blue and alpha of all LEDs, if they are already known and the shader is not needed.
     // Returns the colour of the chosen LED.
-    draw({ t, progress, params, chosen, shown }) {
+    draw({ t, progress, params, chosen, shown, colors }) {
       if (!scene || gl.isContextLost()) return null;
       const { width, height } = shown;
       const largest = Math.max(1, Math.floor(MAX_CANVAS / Math.max(width, height)));
@@ -136,23 +168,8 @@ export function createView(canvas) {
       }
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      gl.viewport(0, 0, Math.min(scene.leds, ROW), Math.ceil(scene.leds / ROW));
-      gl.disable(gl.BLEND);
-      gl.useProgram(leds.program);
-      const at = leds.uniforms;
-      gl.uniform1f(at.width, scene.width);
-      gl.uniform1f(at.height, scene.height);
-      gl.uniform1f(at.leds, scene.leds);
-      gl.uniform1f(at.t, t);
-      gl.uniform1f(at.progress, progress);
-      gl.uniform1i(at.arranged, scene.positions ? 1 : 0);
-      gl.uniform1i(at.positions, POSITIONS);
-      gl.uniform1i(at.bitmaps, BITMAPS);
-      for (const [name, value] of Object.entries(params)) {
-        if (Array.isArray(value)) gl.uniform3fv(at[name] ?? null, value);
-        else gl.uniform1f(at[name] ?? null, value);
-      }
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (colors) uploadColors(colors);
+      else drawColors(t, progress, params);
 
       const color = new Uint8Array(4);
       const ring = chosen !== null && chosen < scene.leds;
