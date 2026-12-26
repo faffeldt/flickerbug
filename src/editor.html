@@ -83,6 +83,7 @@
   <button id="undo">Undo</button>
   <select id="export" aria-label="Export">
     <option value="">Export</option><option value="rust">Rust</option>
+    <option value="mp4">MP4</option><option value="webm">WebM</option><option value="gif">GIF</option>
   </select>
   <button id="connect">Connect agent</button>
 </header>
@@ -735,6 +736,22 @@ $("export").onchange = async () => {
     const text = await response.text();
     if (response.ok) showText("Standalone no_std module, needs the rgb and libm crates.", text);
     else say(text);
+    return;
+  }
+  const label = $("export").options[0];
+  $("export").disabled = true;
+  label.textContent = "Exporting…";
+  try {
+    const response = await api(`/${target}/video/${format}`);
+    if (!response.ok) return say(await response.text());
+    const href = URL.createObjectURL(await response.blob());
+    h("a", { href, download: `${target}.${format}` }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  } catch {
+    say("The export did not finish.");
+  } finally {
+    $("export").disabled = false;
+    label.textContent = "Export";
   }
 };
 $("connect").onclick = () => showText(

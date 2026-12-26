@@ -11,4 +11,5 @@ pub mod player;
 mod runtime;
 pub mod sheet;
 pub mod store;
+pub mod video;
 pub mod web;

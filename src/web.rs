@@ -22,6 +22,7 @@ use crate::{
     mcp::Mcp,
     player::Player,
     store::{Error, Store},
+    video::{self, Format},
 };
 
 #[derive(Serialize)]
@@ -90,6 +91,7 @@ pub fn router(store: Arc<Store>) -> Router {
         )
         .route("/api/animations", get(list))
         .route("/api/animations/{name}", get(open).put(save))
+        .route("/api/animations/{name}/video/{format}", get(video))
         .route("/api/animations/{name}/rust", get(rust))
         .with_state(store)
         .route_service("/mcp", mcp)
@@ -143,6 +145,23 @@ async fn save(
     let player = Player::new(&animation).map_err(Error::Invalid)?;
     let revision = store.write(&name, &animation.to_toml(), revision.as_deref())?;
     Ok(Json(Scene::new(revision, player)))
+}
+
+async fn video(
+    State(store): State<Arc<Store>>,
+    Path((name, format)): Path<(String, Format)>,
+) -> Result<Response, Error> {
+    let player = store.read(&name)?.player()?;
+    let bytes = tokio::task::spawn_blocking(move || video::encode(&player, format))
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))?
+        .map_err(Error::Invalid)?;
+    let file = format!("attachment; filename=\"{name}.{}\"", format.extension());
+    let headers = [
+        (header::CONTENT_TYPE, format.content_type().to_string()),
+        (header::CONTENT_DISPOSITION, file),
+    ];
+    Ok((headers, bytes).into_response())
 }
 
 async fn rust(State(store): State<Arc<Store>>, Path(name): Path<String>) -> Result<String, Error> {
