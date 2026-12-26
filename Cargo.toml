@@ -9,8 +9,11 @@ wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = [
     "CanvasRenderingContext2d",
     "Document",
+    "Event",
     "HtmlCanvasElement",
     "HtmlElement",
+    "HtmlInputElement",
+    "MouseEvent",
     "Window",
     "console",
 ] }

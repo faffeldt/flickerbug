@@ -1,0 +1,40 @@
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    background: #111;
+    color: #ddd;
+    font: 14px/1.4 ui-monospace, monospace;
+  }
+  canvas { max-width: 95vw; max-height: calc(100vh - 140px); background: #000; cursor: pointer; }
+  #controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 12px; }
+  button, input {
+    padding: 6px 10px;
+    border: 1px solid #555;
+    border-radius: 4px;
+    background: #222;
+    color: #eee;
+    font: inherit;
+  }
+  button { cursor: pointer; }
+  button:hover { background: #333; }
+  #play { width: 5.5em; }
+  #time { width: 7em; }
+  #step { width: 4em; }
+  #error { margin: 0; max-width: 95vw; color: #ff7b72; white-space: pre-wrap; }
+</style>
+<canvas id="leds"></canvas>
+<div id="controls">
+  <button id="play">Pause</button>
+  <button id="back">Step back</button>
+  <button id="forward">Step</button>
+  <label>by <input id="step" type="number" min="1" value="16" /> ms</label>
+  <label>time <input id="time" type="number" min="0" /> ms</label>
+</div>
+<output id="led">Click an LED to inspect it</output>
+<pre id="error"></pre>
