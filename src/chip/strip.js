@@ -6,7 +6,7 @@ const ONE_TICKS = 0.55 * TICKS_PER_US; // The signal is high for longer than tha
 const LATCH_TICKS = 280 * TICKS_PER_US; // Low for that long shows the new colours.
 
 export class Strip {
-  /// What the LEDs show: red, green, blue and full alpha each.
+  /// What the LEDs show: red, green, blue and alpha each.
   colors;
   /// How often they got new colours.
   frames = 0;
@@ -16,7 +16,7 @@ export class Strip {
   #low = 0;
 
   constructor(leds) {
-    this.colors = new Uint8Array(leds * 4).fill(255);
+    this.colors = new Uint8Array(leds * 4);
     this.#received = new Uint8Array(leds * 3);
   }
 
@@ -39,6 +39,7 @@ export class Strip {
       to[led] = from[i + 1];
       to[led + 1] = from[i];
       to[led + 2] = from[i + 2];
+      to[led + 3] = 255;
     }
     this.#bits = 0;
     this.frames += 1;

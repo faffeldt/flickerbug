@@ -57,3 +57,9 @@ fn the_chip_shows_the_same_as_the_editor() {
         }
     });
 }
+
+#[test]
+fn instructions_follow_the_specification() {
+    let status = Command::new("node").arg("tests/riscv.mjs").status();
+    assert!(status.expect("node is installed").success());
+}
