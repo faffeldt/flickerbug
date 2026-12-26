@@ -33,6 +33,7 @@ SECTIONS {
         _data_end = .;
     } > RAM
     _data_in_flash = _const_end;
+    ASSERT(LOADADDR(.data) + SIZEOF(.data) <= LENGTH(CODE), "section '.data' will not fit in region 'CODE'")
 
     .bss (NOLOAD) : {
         _bss_start = .;
