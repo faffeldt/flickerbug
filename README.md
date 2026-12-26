@@ -1,5 +1,7 @@
 # flickerbug
 
+<img src="src/favicon.svg" alt="flickerbug icon" width="96" align="right">
+
 An editor for LED panel and strip animations that you and your coding agent use together.
 
 You adjust layers, params and keyframes in the browser.
