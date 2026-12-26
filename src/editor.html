@@ -137,7 +137,8 @@ const FRAME_MS = 20;
 const POLL_MS = 500;
 const SAVE_DELAY_MS = 150;
 const UNDO_PAUSE_MS = 600;
-const PITCH = 40;
+const MAX_PITCH = 40;
+const MAX_CANVAS = 4096;
 
 const $ = (id) => document.getElementById(id);
 const context = $("leds").getContext("2d");
@@ -536,9 +537,10 @@ function showTime() {
 function draw() {
   const { width, height, bytes } = film;
   const canvas = $("leds");
-  if (canvas.width !== width * PITCH || canvas.height !== height * PITCH) {
-    canvas.width = width * PITCH;
-    canvas.height = height * PITCH;
+  const pitch = Math.max(1, Math.min(MAX_PITCH, Math.floor(MAX_CANVAS / Math.max(width, height))));
+  if (canvas.width !== width * pitch || canvas.height !== height * pitch) {
+    canvas.width = width * pitch;
+    canvas.height = height * pitch;
     canvas.style.width = `min(100cqw, ${width / height * 100}cqh)`;
   }
   const size = width * height;
@@ -546,18 +548,18 @@ function draw() {
   const color = (i) => bytes.subarray((frame * size + i) * 3, (frame * size + i) * 3 + 3);
   const circle = (i, radius) => {
     context.beginPath();
-    context.arc((i % width + 0.5) * PITCH, (Math.floor(i / width) + 0.5) * PITCH, radius, 0, Math.PI * 2);
+    context.arc((i % width + 0.5) * pitch, (Math.floor(i / width) + 0.5) * pitch, radius, 0, Math.PI * 2);
   };
   context.clearRect(0, 0, canvas.width, canvas.height);
   for (let i = 0; i < size; i++) {
     context.fillStyle = `rgb(${color(i).join(" ")})`;
-    circle(i, 15);
+    circle(i, pitch * 0.375);
     context.fill();
   }
   if (led === null || led >= size) return;
   context.strokeStyle = "white";
-  context.lineWidth = 2;
-  circle(led, 18);
+  context.lineWidth = pitch / 20;
+  circle(led, pitch * 0.45);
   context.stroke();
   const [r, g, b] = color(led);
   $("led").textContent = `x ${led % width}, y ${Math.floor(led / width)} | index ${led} | r ${r}, g ${g}, b ${b}`;
