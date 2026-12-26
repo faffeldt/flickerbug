@@ -65,6 +65,24 @@ The editor shows strips twice: arranged, and as one straight line in the order o
 Up to 1,048,576 LEDs are possible, for example 1024 × 1024.
 The browser needs WebGL 2 and draws them on the GPU.
 
+## Run on an emulated ESP32-C3
+
+Pick "emulated ESP32-C3" next to the time to see what a real chip would make of the animation.
+flickerbug then compiles the Rust export to firmware, and the browser runs its machine code instruction by instruction.
+The LEDs show what arrives at the data line, so frame rate and colours are those of the firmware.
+This needs the compiler for the chip once:
+
+```sh
+rustup target add riscv32imc-unknown-none-elf
+```
+
+The editor shows the frame rate and whether the CPU or the data line limits it.
+The chip has 160 MHz, no floating point unit and one data line for all LEDs.
+Espressif does not publish how many cycles each instruction takes, so expect the speed to be roughly right.
+
+The firmware in [`src/firmware`](src/firmware) uses no SDK, and the emulator in [`src/chip`](src/chip) no libraries.
+The image is one that the chip can start directly from its flash, but nobody has tried that on real hardware yet.
+
 ## Export a video
 
 Pick MP4, WebM or GIF under Export, or get the file directly:
