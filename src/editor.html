@@ -233,7 +233,7 @@ async function open(next) {
   location.hash = name;
   $("names").value = name;
   say("");
-  if (chip) useChip(true); // A new one, because the old one still runs the other animation.
+  if (chip) createChip(); // The old one still runs the other animation.
   await pull();
 }
 
@@ -362,6 +362,15 @@ function useChip(isOn) {
   $("chip-status").hidden = !isOn;
   stale = true;
   if (!isOn) return;
+  createChip();
+  flash();
+}
+
+// Replaces the chip by one that does nothing until it gets firmware.
+function createChip() {
+  chip?.terminate();
+  chipColors = null;
+  stale = true;
   chip = new Worker("/chip/worker.js", { type: "module" });
   chip.onmessage = ({ data: { uptimeMs, colors, status, error } }) => {
     if (error) return stopChip(error);
@@ -375,14 +384,16 @@ function useChip(isOn) {
       showTime();
     }
   };
-  chip.onerror = (event) => stopChip(event.message);
-  flash();
+  chip.onerror = () => say("The emulated chip did not start.");
 }
 
 function stopChip(error) {
+  createChip();
   $("chip-status").textContent = "ESP32-C3: stopped";
   say(error);
 }
+
+const isChipPlaying = () => playing && !document.hidden;
 
 function showChipStatus({ fps, load, speed }) {
   const limit = load > 0.98 ? "limited by the CPU" : "limited by the data line";
@@ -395,26 +406,22 @@ function showChipStatus({ fps, load, speed }) {
 async function flash() {
   if (!chip || !scene || isFlashing) return;
   isFlashing = true;
-  let built;
+  $("chip-status").textContent = "ESP32-C3: building the firmware…";
+  const built = scene;
+  const { image, error } = await buildFirmware();
+  isFlashing = false;
+  if (!chip || built !== scene) return flash();
+  if (error) return stopChip(error);
+  chip.postMessage({ image, leds: scene.leds, at: time, playing: isChipPlaying() });
+  $("chip-status").textContent = `ESP32-C3: ${playing ? "starting…" : "press Play to measure the speed"}`;
+}
+
+async function buildFirmware() {
   try {
-    do {
-      built = scene;
-      $("chip-status").textContent = "ESP32-C3: building the firmware…";
-      const response = await api(`/${name}/firmware`);
-      const image = response.ok ? await response.arrayBuffer() : null;
-      const error = response.ok ? null : await response.text();
-      if (!chip || built !== scene) continue;
-      if (error) {
-        stopChip(error);
-        continue;
-      }
-      chip.postMessage({ image, leds: scene.leds, at: time, playing });
-      $("chip-status").textContent = `ESP32-C3: ${playing ? "starting…" : "press Play to measure the speed"}`;
-    } while (chip && scene && built !== scene);
+    const response = await api(`/${name}/firmware`);
+    return response.ok ? { image: await response.arrayBuffer() } : { error: await response.text() };
   } catch {
-    stopChip("The firmware did not arrive.");
-  } finally {
-    isFlashing = false;
+    return { error: "The firmware did not arrive." };
   }
 }
 
@@ -657,8 +664,9 @@ function render() {
 // Playback
 
 function setPlaying(next) {
-  if (playing !== next) chip?.postMessage({ playing: next });
+  const isChange = playing !== next;
   playing = next;
+  if (isChange) chip?.postMessage({ playing: isChipPlaying() });
   $("play").textContent = playing ? "Pause" : "Play";
   stale = true;
 }
@@ -666,7 +674,7 @@ function setPlaying(next) {
 function seek(at) {
   setPlaying(false);
   time = clamp(at, 0, doc.duration_ms);
-  chip?.postMessage({ at: time % doc.duration_ms, playing });
+  chip?.postMessage({ at: time % doc.duration_ms, playing: isChipPlaying() });
   showTime();
 }
 
@@ -801,7 +809,7 @@ $("add-param").onsubmit = (event) => {
 };
 
 $("device").onchange = () => useChip($("device").value === "chip");
-document.onvisibilitychange = () => chip?.postMessage({ playing: playing && !document.hidden });
+document.onvisibilitychange = () => chip?.postMessage({ playing: isChipPlaying() });
 $("play").onclick = () => setPlaying(!playing);
 $("back").onclick = () => seek(Math.ceil(time / FRAME_MS - 1) * FRAME_MS);
 $("forward").onclick = () => seek(Math.floor(time / FRAME_MS + 1) * FRAME_MS);
