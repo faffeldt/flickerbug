@@ -1,0 +1,62 @@
+width = 40
+height = 22
+duration_ms = 10000
+
+[[strips]]
+leds = 334
+path = [
+    [0.0, 0.0], [39.0, 0.0], [39.0, 3.0], [0.0, 3.0], [0.0, 6.0], [39.0, 6.0], [39.0, 9.0], [0.0, 9.0], [0.0, 12.0],
+    [39.0, 12.0], [39.0, 15.0], [0.0, 15.0], [0.0, 18.0], [39.0, 18.0], [39.0, 21.0], [0.0, 21.0],
+]
+
+[[layers]]
+name = "grass"
+code = '''
+let wind = noise(x * 0.2, y * 0.2, sin(progress * 6.2832) * 2.0 + 2.0);
+color * (0.4 + wind)
+'''
+
+[layers.params.color]
+keys = [{ at_ms = 0, value = "#04200a" }]
+
+[[layers]]
+name = "apples"
+code = '''
+// One apple per stretch of wire, gone once the head has been there.
+let stretch = floor(index / spacing);
+let place = floor((stretch + 0.3 + 0.5 * random(stretch, 1.0, 1.0)) * spacing);
+let head = progress * (leds + 80.0);
+let is_apple = abs(index - place) < 1.5 && head < place;
+if is_apple { color } else { below }
+'''
+
+[layers.params.color]
+keys = [{ at_ms = 0, value = "#ff1810" }]
+
+[layers.params.spacing]
+min = 15.0
+max = 120.0
+keys = [{ at_ms = 0, value = 45.0 }]
+
+[[layers]]
+name = "snake"
+code = '''
+// The snake grows on its way and leaves the wire before the loop ends.
+let head = progress * (leds + 80.0);
+let behind = head - index;
+let size = 12.0 + 60.0 * progress;
+let stripe = if fract(index / 6.0) < 0.5 { 1.0 } else { 0.45 };
+if behind < 0.0 || behind > size {
+    below
+} else if behind < 3.0 {
+    face
+} else {
+    skin * stripe * (1.0 - 0.7 * behind / size)
+}
+'''
+
+[layers.params.face]
+keys = [{ at_ms = 0, value = "#ffffa0" }]
+
+[layers.params.skin]
+keys = [{ at_ms = 0, value = "#60ff20" }]

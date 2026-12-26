@@ -122,12 +122,14 @@ export function createView(canvas) {
       );
     },
 
-    // `params` maps uniform names to a number or a list of three. Returns the colour of the chosen LED.
-    draw({ t, progress, params, chosen, displayWidth }) {
+    // `params` maps uniform names to a number or a list of three.
+    // `shown` is how to lay out the dots: at their positions if `arranged`, otherwise row by row in wiring order.
+    // Returns the colour of the chosen LED.
+    draw({ t, progress, params, chosen, shown }) {
       if (!scene || gl.isContextLost()) return null;
-      const { width, height } = scene;
+      const { width, height } = shown;
       const largest = Math.max(1, Math.floor(MAX_CANVAS / Math.max(width, height)));
-      const pitch = Math.min(Math.max(1, Math.ceil(displayWidth / width)), largest);
+      const pitch = Math.min(Math.max(1, Math.ceil(canvas.clientWidth * devicePixelRatio / width)), largest);
       if (canvas.width !== width * pitch || canvas.height !== height * pitch) {
         canvas.width = width * pitch;
         canvas.height = height * pitch;
@@ -138,8 +140,8 @@ export function createView(canvas) {
       gl.disable(gl.BLEND);
       gl.useProgram(leds.program);
       const at = leds.uniforms;
-      gl.uniform1f(at.width, width);
-      gl.uniform1f(at.height, height);
+      gl.uniform1f(at.width, scene.width);
+      gl.uniform1f(at.height, scene.height);
       gl.uniform1f(at.leds, scene.leds);
       gl.uniform1f(at.t, t);
       gl.uniform1f(at.progress, progress);
@@ -164,10 +166,10 @@ export function createView(canvas) {
       const dot = dots.uniforms;
       gl.uniform1i(dot.colors, COLORS);
       gl.uniform1i(dot.positions, POSITIONS);
-      gl.uniform1i(dot.arranged, scene.positions ? 1 : 0);
+      gl.uniform1i(dot.arranged, shown.arranged ? 1 : 0);
       gl.uniform2f(dot.size, width, height);
       gl.uniform1f(dot.pitch, pitch);
-      gl.uniform1f(dot.dot_size, scene.dot);
+      gl.uniform1f(dot.dot_size, shown.dot);
       gl.uniform1i(dot.chosen, -1);
       gl.uniform1i(dot.ring, 0);
       gl.drawArrays(gl.POINTS, 0, scene.leds);
