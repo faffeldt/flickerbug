@@ -53,6 +53,7 @@
   .param { display: grid; grid-template-columns: 110px 270px 1fr 200px; align-items: center; gap: 12px; }
   .param > .title { overflow: hidden; text-overflow: ellipsis; }
   .track { position: relative; height: 24px; background: var(--panel); border-radius: 4px; touch-action: none; }
+  .track { overflow: clip; overflow-clip-margin: 8px; } /* Room for keys at both ends, none for the moving head. */
   .ruler { cursor: ew-resize; background: var(--field); }
   .head { position: absolute; inset: 0; border-left: 1px solid var(--accent); pointer-events: none; }
   .key {
