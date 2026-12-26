@@ -374,7 +374,7 @@ function createChip() {
   chip = new Worker("/chip/worker.js", { type: "module" });
   chip.onmessage = ({ data: { uptimeMs, colors, status, error } }) => {
     if (error) return stopChip(error);
-    if (status) showChipStatus(status);
+    if (status && !isFlashing) showChipStatus(status);
     if (colors) {
       chipColors = colors;
       stale = true;
@@ -411,7 +411,7 @@ async function flash() {
   const { image, error } = await buildFirmware();
   isFlashing = false;
   if (!chip || built !== scene) return flash();
-  if (error) return stopChip(error);
+  if (!image) return stopChip(error);
   chip.postMessage({ image, leds: scene.leds, at: time, playing: isChipPlaying() });
   $("chip-status").textContent = `ESP32-C3: ${playing ? "starting…" : "press Play to measure the speed"}`;
 }
