@@ -34,7 +34,7 @@ let edge = 1.0;
 let brighter = factor * below + below * 0.5 - rgb(0.1, 0.0, 0.1);
 let on = (x > edge && y <= 3.0 || x == 0.0) && !(y != 2.0 && false);
 if on {
-    mix(brighter, tint, smoothstep(0.0, height, y))
+    mix(brighter, tint, smoothstep(0.0, height, y) * face(x - 1.0, y))
 } else if x >= 8.0 {
     tint
 } else {
@@ -44,6 +44,21 @@ if on {
 
 [layers.params.tint]
 keys = [{ at_ms = 0, value = "#ff8000" }, { at_ms = 1500, value = "#0040ff" }]
+
+[layers.bitmaps]
+face = """
+#..#
+
+#..#
+.##.
+"""
+
+[[layers]]
+name = "empty bitmap"
+code = "below + rgb(blank(x, y), 0.0, 0.0)"
+
+[layers.bitmaps]
+blank = ""
 
 [[layers]]
 name = "hidden"

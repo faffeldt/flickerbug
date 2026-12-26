@@ -39,6 +39,18 @@ keys = [{ at_ms = 0, value = "#ff8800" }]
 - Params are the knobs the person sees as sliders, colour pickers and keyframes.
   Put everything worth tweaking there, with a useful `min` and `max`.
 - One key is a constant. `ease` shapes the way to the next key: `linear` (default), `smooth` or `hold`.
+- Bitmaps are pictures for text, sprites and icons. Call one like a function with a position in the picture:
+  `cat(x - 3.0, y)` is 1.0 on a `#` and 0.0 on a `.` or outside. Use one bitmap per pose to animate a sprite.
+
+  ```toml
+  [layers.bitmaps]
+  cat = '''
+  #...#
+  #####
+  #.#.#
+  #####
+  '''
+  ```
 - To loop without a jump, the state at `duration_ms` must match the state at 0.
 - `hidden = true` turns a layer off.
 

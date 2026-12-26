@@ -26,6 +26,14 @@ pub fn render(t_ms: u32, leds: &mut [RGB8]) {
         Key { at_ms: 0.0, value: rgb(255.0 / 255.0, 128.0 / 255.0, 0.0 / 255.0), ease: Ease::Linear },
         Key { at_ms: 1500.0, value: rgb(0.0 / 255.0, 64.0 / 255.0, 255.0 / 255.0), ease: Ease::Linear },
     ]);
+    let layer_1_face: &[&str] = &[
+        "#..#",
+        "",
+        "#..#",
+        ".##.",
+    ];
+    let layer_2_blank: &[&str] = &[
+    ];
 
     for (i, led) in leds.iter_mut().enumerate().take(WIDTH * HEIGHT) {
         let x = (i % WIDTH) as f32;
@@ -46,17 +54,23 @@ pub fn render(t_ms: u32, leds: &mut [RGB8]) {
         // "colours\nand logic"
         let below: Color = {
             let tint = layer_1_tint;
+            let face = |x: f32, y: f32| bitmap(layer_1_face, x, y);
             let factor = 2.0;
             let edge = 1.0;
             let brighter = factor * below + below * 0.5 - rgb(0.1, 0.0, 0.1);
             let on = (x > edge && y <= 3.0 || x == 0.0) && !(y != 2.0 && false);
             if on {
-                mix(brighter, tint, smoothstep(0.0, height, y))
+                mix(brighter, tint, smoothstep(0.0, height, y) * face(x - 1.0, y))
             } else if x >= 8.0 {
                 tint
             } else {
                 -1.0 * tint + if x < 1.0 { below } else { tint }
             }
+        };
+        // "empty bitmap"
+        let below: Color = {
+            let blank = |x: f32, y: f32| bitmap(layer_2_blank, x, y);
+            below + rgb(blank(x, y), 0.0, 0.0)
         };
         *led = below.to_rgb8();
     }
@@ -239,6 +253,17 @@ pub fn noise(x: f32, y: f32, z: f32) -> f32 {
     let row = |y: f32, z: f32| lerp(random(x0, y, z), random(x0 + 1.0, y, z), along_x);
     let plane = |z: f32| lerp(row(y0, z), row(y0 + 1.0, z), along_y);
     lerp(plane(z0), plane(z0 + 1.0), along_z)
+}
+
+pub fn bitmap(rows: &[impl AsRef<str>], x: f32, y: f32) -> f32 {
+    let (x, y) = (floor(x), floor(y));
+    if x < 0.0 || y < 0.0 {
+        return 0.0;
+    }
+    let pixel = rows
+        .get(y as usize)
+        .and_then(|row| row.as_ref().as_bytes().get(x as usize));
+    if pixel == Some(&b'#') { 1.0 } else { 0.0 }
 }
 
 pub fn rgb(r: f32, g: f32, b: f32) -> Color {

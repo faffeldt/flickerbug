@@ -2,6 +2,8 @@
 //!
 //! Everything accepted here must also compile as Rust. When in doubt, reject it.
 
+use std::collections::BTreeMap;
+
 use proc_macro2::{Span, TokenStream, TokenTree};
 use syn::{BinOp, Block, Expr, Lit, Pat, Stmt, UnOp, parse::Parser, spanned::Spanned};
 
@@ -80,6 +82,7 @@ pub const FUNCTIONS: &[Function] = functions! {
 pub struct Formula {
     code: Node,
     slots: usize,
+    bitmaps: Vec<Vec<String>>,
 }
 
 enum Node {
@@ -90,12 +93,18 @@ enum Node {
     Binary(BinOp, Box<(Node, Node)>),
     If(Box<(Node, Node, Node)>),
     Call(&'static Function, Vec<Node>),
+    Bitmap(usize, Box<(Node, Node)>),
     Block(Vec<(usize, Node)>, Box<Node>),
 }
 
 impl Formula {
     /// `variables` are the names the formula can use. `eval` takes their values in the same order.
-    pub fn compile(source: &str, variables: &[(&str, Type)]) -> Result<Self, String> {
+    /// `bitmaps` are callable like functions.
+    pub fn compile(
+        source: &str,
+        variables: &[(&str, Type)],
+        bitmaps: &BTreeMap<String, String>,
+    ) -> Result<Self, String> {
         let tokens: TokenStream = source.parse().map_err(|error: proc_macro2::LexError| {
             at(error.span(), "unreadable code, check brackets and quotes")
         })?;
@@ -110,6 +119,7 @@ impl Formula {
                 .map(|(slot, (name, kind))| (name.to_string(), slot, *kind))
                 .collect(),
             slots: variables.len(),
+            bitmaps: bitmaps.keys().map(String::as_str).collect(),
         };
         let (code, kind) = compiler.block(&statements, Span::call_site())?;
         if kind != Type::Color {
@@ -120,6 +130,10 @@ impl Formula {
         Ok(Self {
             code,
             slots: compiler.slots,
+            bitmaps: bitmaps
+                .values()
+                .map(|rows| rows.lines().map(str::to_string).collect())
+                .collect(),
         })
     }
 
@@ -127,7 +141,7 @@ impl Formula {
         memory.clear();
         memory.extend_from_slice(variables);
         memory.resize(self.slots, Value::Bool(false));
-        match self.code.eval(memory) {
+        match self.code.eval(memory, &self.bitmaps) {
             Value::Color(color) => color,
             _ => unreachable!("the result is type checked"),
         }
@@ -163,14 +177,15 @@ fn reject_attributes(tokens: TokenStream) -> Result<(), String> {
     Ok(())
 }
 
-struct Compiler {
+struct Compiler<'a> {
     scope: Vec<(String, usize, Type)>,
     slots: usize,
+    bitmaps: Vec<&'a str>,
 }
 
 type Typed = (Node, Type);
 
-impl Compiler {
+impl Compiler<'_> {
     fn block(&mut self, statements: &[Stmt], span: Span) -> Result<Typed, String> {
         let outer = self.scope.len();
         let mut lets = Vec::new();
@@ -212,11 +227,11 @@ impl Compiler {
             return Err(unsupported());
         }
         let name = pattern.ident.to_string();
-        if !is_plain_name(&name) {
+        if !is_plain_name(&name) || self.bitmaps.contains(&name.as_str()) {
             return Err(at(
                 pattern.span(),
                 format!(
-                    "`{name}` is not usable as a name, use lowercase letters and no function names"
+                    "`{name}` is not usable as a name, use lowercase letters and no function or bitmap names"
                 ),
             ));
         }
@@ -299,6 +314,24 @@ impl Compiler {
                     Expr::Path(path) => path.path.get_ident().map(ToString::to_string),
                     _ => None,
                 };
+                let mut args = Vec::new();
+                let mut types = Vec::new();
+                for arg in &call.args {
+                    let (arg, kind) = self.expr(arg)?;
+                    args.push(arg);
+                    types.push(kind);
+                }
+                if let Some(bitmap) = self
+                    .bitmaps
+                    .iter()
+                    .position(|bitmap| Some(*bitmap) == name.as_deref())
+                {
+                    if types != [Type::Number, Type::Number] {
+                        return error("wrong arguments, a bitmap takes x and y".into());
+                    }
+                    let [x, y] = args.try_into().ok().expect("two arguments");
+                    return Ok((Node::Bitmap(bitmap, Box::new((x, y))), Type::Number));
+                }
                 let Some(function) = FUNCTIONS
                     .iter()
                     .find(|function| Some(function.name) == name.as_deref())
@@ -308,13 +341,6 @@ impl Compiler {
                         None => "only plain function names can be called".into(),
                     });
                 };
-                let mut args = Vec::new();
-                let mut types = Vec::new();
-                for arg in &call.args {
-                    let (arg, kind) = self.expr(arg)?;
-                    args.push(arg);
-                    types.push(kind);
-                }
                 if types != function.args {
                     return error(format!("wrong arguments, expected {}", function.help));
                 }
@@ -346,46 +372,56 @@ fn binary_type(op: &BinOp, left: Type, right: Type) -> Option<Type> {
 }
 
 impl Node {
-    fn eval(&self, memory: &mut Vec<Value>) -> Value {
+    fn eval(&self, memory: &mut Vec<Value>, bitmaps: &[Vec<String>]) -> Value {
         match self {
             Node::Const(value) => *value,
             Node::Slot(slot) => memory[*slot],
-            Node::Negate(value) => match value.eval(memory) {
+            Node::Negate(value) => match value.eval(memory, bitmaps) {
                 Value::Number(value) => Value::Number(-value),
                 _ => unreachable!("operands are type checked"),
             },
-            Node::Not(value) => Value::Bool(!value.eval_bool(memory)),
+            Node::Not(value) => Value::Bool(!value.eval_bool(memory, bitmaps)),
             Node::Binary(op, operands) => {
-                let left = operands.0.eval(memory);
-                let right = operands.1.eval(memory);
+                let left = operands.0.eval(memory, bitmaps);
+                let right = operands.1.eval(memory, bitmaps);
                 binary(op, left, right)
             }
             Node::If(parts) => {
                 let (condition, then, otherwise) = &**parts;
-                if condition.eval_bool(memory) {
-                    then.eval(memory)
+                if condition.eval_bool(memory, bitmaps) {
+                    then.eval(memory, bitmaps)
                 } else {
-                    otherwise.eval(memory)
+                    otherwise.eval(memory, bitmaps)
                 }
             }
             Node::Call(function, args) => {
                 let mut values = [Value::Bool(false); 3];
                 for (value, arg) in values.iter_mut().zip(args) {
-                    *value = arg.eval(memory);
+                    *value = arg.eval(memory, bitmaps);
                 }
                 (function.call)(&values[..args.len()])
             }
+            Node::Bitmap(bitmap, position) => {
+                let x = position.0.eval(memory, bitmaps);
+                let y = position.1.eval(memory, bitmaps);
+                match (x, y) {
+                    (Value::Number(x), Value::Number(y)) => {
+                        Value::Number(runtime::bitmap(&bitmaps[*bitmap], x, y))
+                    }
+                    _ => unreachable!("arguments are type checked"),
+                }
+            }
             Node::Block(lets, result) => {
                 for (slot, value) in lets {
-                    memory[*slot] = value.eval(memory);
+                    memory[*slot] = value.eval(memory, bitmaps);
                 }
-                result.eval(memory)
+                result.eval(memory, bitmaps)
             }
         }
     }
 
-    fn eval_bool(&self, memory: &mut Vec<Value>) -> bool {
-        matches!(self.eval(memory), Value::Bool(true))
+    fn eval_bool(&self, memory: &mut Vec<Value>, bitmaps: &[Vec<String>]) -> bool {
+        matches!(self.eval(memory, bitmaps), Value::Bool(true))
     }
 }
 
@@ -420,7 +456,8 @@ mod tests {
     use super::*;
 
     fn red(source: &str) -> Result<f32, String> {
-        let formula = Formula::compile(source, &[("x", Type::Number)])?;
+        let bitmaps = BTreeMap::from([("dots".to_string(), "#.\n..#".to_string())]);
+        let formula = Formula::compile(source, &[("x", Type::Number)], &bitmaps)?;
         Ok(formula.eval(&[Value::Number(3.0)], &mut Vec::new()).r)
     }
 
@@ -438,6 +475,24 @@ mod tests {
     }
 
     #[test]
+    fn bitmaps_are_dark_outside_their_rows() {
+        for (position, expected) in [
+            ("0.9, 0.0", 1.0),
+            ("1.0, 0.0", 0.0),
+            ("2.0, 0.0", 0.0),
+            ("2.0, 1.0", 1.0),
+            ("-0.1, 0.0", 0.0),
+            ("0.0, 9.0", 0.0),
+        ] {
+            assert_eq!(
+                red(&format!("rgb(dots({position}), 0.0, 0.0)")),
+                Ok(expected),
+                "{position}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_code_that_rust_would_not_compile() {
         for source in [
             "rgb(1, 0.0, 0.0)",
@@ -449,6 +504,9 @@ mod tests {
             "let a = { let inner = 1.0; inner }; rgb(inner, 0.0, 0.0)",
             "if x { rgb(0.0, 0.0, 0.0) } else { rgb(0.0, 0.0, 0.0) }",
             "x",
+            "let dots = 1.0; rgb(dots(x, x), 0.0, 0.0)",
+            "rgb(dots, 0.0, 0.0)",
+            "rgb(dots(x), 0.0, 0.0)",
             "rgb(x, x, x);",
             "",
         ] {
