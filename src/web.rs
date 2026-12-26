@@ -89,6 +89,13 @@ pub fn router(store: Arc<Store>) -> Router {
                 include_str!("view.js"),
             )),
         )
+        .route(
+            "/favicon.svg",
+            get((
+                [(header::CONTENT_TYPE, "image/svg+xml")],
+                include_str!("favicon.svg"),
+            )),
+        )
         .route("/api/animations", get(list))
         .route("/api/animations/{name}", get(open).put(save))
         .route("/api/animations/{name}/video/{format}", get(video))
