@@ -4,37 +4,56 @@ duration_ms = 2400
 
 [[layers]]
 name = "backdrop"
-code = '''
+code = """
 let drift = noise(x * 0.25, y * 0.25, sin(progress * 6.2832) + 1.0);
 color * drift * drift
-'''
+"""
 
-[layers.params.color]
-keys = [{ at_ms = 0, value = "#10204a" }]
+[[layers.params.color.keys]]
+at_ms = 0
+value = "#10204a"
 
 [[layers]]
 name = "ring"
-code = '''
+code = """
 let distance = hypot(x - 7.5, y - 7.5);
 let glow = 1.0 - smoothstep(0.0, thickness, abs(distance - radius));
 below + color * glow * (1.0 - progress)
-'''
+"""
 
-[layers.params.color]
-keys = [
-  { at_ms = 0, value = "#ffc020" },
-  { at_ms = 1600, value = "#ff2060" },
-]
+[[layers.params.color.keys]]
+at_ms = 0
+value = "#ffc020"
+
+[[layers.params.color.keys]]
+at_ms = 1600
+value = "#ff2060"
 
 [layers.params.radius]
 min = 0.0
 max = 14.0
-keys = [
-  { at_ms = 0, value = 0.0, ease = "smooth" },
-  { at_ms = 2400, value = 13.0 },
-]
+
+[[layers.params.radius.keys]]
+at_ms = 0
+value = 0.0
+ease = "smooth"
+
+[[layers.params.radius.keys]]
+at_ms = 2400
+value = 13.0
 
 [layers.params.thickness]
 min = 0.5
 max = 5.0
-keys = [{ at_ms = 0, value = 2.5 }]
+
+[[layers.params.thickness.keys]]
+at_ms = 0
+value = 2.5
+
+[[layers]]
+name = "layer 3"
+code = """
+below
+"""
+
+[layers.params]
