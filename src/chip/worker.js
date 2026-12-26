@@ -19,6 +19,8 @@ let wanted = {};
 /// When the chip would have been started if it always ran in real time.
 let origin = 0;
 let shownFrames = 0;
+/// Where to continue, if the chip only ran further to show something while paused.
+let resumeAt;
 /// The state of the chip at a frame, from which the next status is measured.
 let status = null;
 
@@ -43,10 +45,16 @@ function follow({ image, leds, at, playing: isPlaying }) {
   wanted = {};
   if (image) chip = new Chip(new Uint8Array(image), leds);
   if (!chip) return;
+  if (isPlaying) at ??= resumeAt;
   if (at !== undefined) {
     chip.start(at);
     shownFrames = 0;
-    if (!isPlaying) chip.runToFrame();
+  }
+  if (isPlaying) {
+    resumeAt = undefined;
+  } else if (!chip.strip.frames) {
+    resumeAt = chip.uptimeMs;
+    chip.runToFrame();
   }
   playing = isPlaying;
   status = null;
