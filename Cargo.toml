@@ -1,3 +1,16 @@
-[workspace]
-members = ["effects", "web"]
-resolver = "3"
+[package]
+name = "flickerbug"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rgb = { version = "0.8", default-features = false }
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "CanvasRenderingContext2d",
+    "Document",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "Window",
+    "console",
+] }

@@ -1,4 +1,4 @@
-use effects::{Frame, RGB8, crosshair};
+use matrix_effects::{Frame, RGB8, crosshair};
 
 const WIDTH: usize = 8;
 const HEIGHT: usize = 4;

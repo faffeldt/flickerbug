@@ -1,7 +1,10 @@
 [package]
-name = "effects"
+name = "matrix-effects"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 rgb = { version = "0.8", default-features = false }
+
+[dev-dependencies]
+flickerbug = { path = "../.." }

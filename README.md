@@ -1,45 +1,72 @@
 # flickerbug
 
-Write LED matrix effects in Rust and see them live in the browser, no microcontroller needed.
+See Rust LED effects live in the browser, no microcontroller needed.
 
-- `effects/`: the effects. `no_std`, no allocation, no web or hardware dependencies.
-- `web/`: compiles the effects to WASM and draws them as a 16x16 matrix on a canvas.
+flickerbug is a dev tool for projects that contain LED effects.
+It calls your render function on every browser frame and draws the resulting RGB buffer on a canvas.
+Your effects never depend on it, so they can stay `no_std` and go into real firmware unchanged.
 
-## Run
+## Try the example
+
+[`examples/matrix`](examples/matrix) is a standalone project that uses flickerbug from this checkout:
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install trunk --locked
+cd examples/matrix
 trunk serve
 ```
 
-Run `trunk serve` in the repo root and open <http://localhost:8080>.
-Saving a file in `effects/` or `web/` rebuilds and reloads the tab.
-Panics in an effect show up in the browser console.
+Open <http://localhost:8080>.
+Saving a file rebuilds and reloads the tab.
 
-Run the tests with `cargo test -p effects`.
+## Use it in your own project
 
-## Add an effect
+Your effects live in a library crate.
+Add these pieces next to it:
 
-1. Create `effects/src/my_effect.rs`:
+1. flickerbug as a dev-dependency in `Cargo.toml`:
+
+   ```toml
+   [dev-dependencies]
+   flickerbug = { git = "https://github.com/faffeldt/flickerbug" }
+   ```
+
+2. `examples/preview.rs`, which connects an effect to flickerbug:
 
    ```rust
-   use crate::{Frame, RGB8};
-
-   pub fn render(t_ms: u32, frame: &mut Frame) {
-       let x = (t_ms / 100) as usize % frame.width();
-       for y in 0..frame.height() {
-           for column in 0..frame.width() {
-               let b = if column == x { 255 } else { 0 };
-               frame.set(column, y, RGB8 { r: 0, g: 0, b });
-           }
-       }
+   fn main() {
+       flickerbug::run(16, 16, |t_ms, leds| my_effects::render(t_ms, leds));
    }
    ```
 
-2. Add `pub mod my_effect;` to `effects/src/lib.rs`.
-3. Show it by changing `crosshair::render` to `my_effect::render` in the imports of `web/src/main.rs`.
+   `t_ms` is the elapsed time in milliseconds.
+   `leds` is a `&mut [RGB8]` from the [`rgb`](https://crates.io/crates/rgb) crate, stored row by row from the top left.
+   It keeps its content between frames.
 
-`t_ms` is the elapsed time in milliseconds.
-`(0, 0)` is the top left LED, x grows to the right and y grows down.
-The buffer keeps its content between frames, so set every pixel you want to change or clear.
+3. `Trunk.toml`:
+
+   ```toml
+   [build]
+   example = "preview"
+
+   [watch]
+   watch = ["src", "examples", "index.html"]
+   ```
+
+4. `index.html`:
+
+   ```html
+   <!doctype html>
+   <html lang="en">
+     <head>
+       <meta charset="utf-8" />
+       <title>my effects</title>
+       <link data-trunk rel="rust" />
+     </head>
+     <body></body>
+   </html>
+   ```
+
+Then run `trunk serve` in your project.
+Panics in an effect show up in the browser console.
