@@ -379,18 +379,14 @@ function createChip() {
       chipColors = colors;
       stale = true;
     }
-    if (playing && doc) {
-      time = uptimeMs % doc.duration_ms;
-      showTime();
-    }
+    if (playing && doc) time = uptimeMs % doc.duration_ms;
   };
-  chip.onerror = () => say("The emulated chip did not start.");
+  chip.onerror = () => { $("chip-status").textContent = "ESP32-C3: did not start"; };
 }
 
 function stopChip(error) {
   createChip();
-  $("chip-status").textContent = "ESP32-C3: stopped";
-  say(error);
+  $("chip-status").textContent = `ESP32-C3: stopped, ${error || "the firmware could not be built"}`;
 }
 
 const isChipPlaying = () => playing && !document.hidden;
@@ -694,7 +690,6 @@ function scrub(track) {
 }
 
 function showTime() {
-  stale = true;
   if (document.activeElement !== $("time") || playing) $("time").value = Math.round(time);
   for (const head of document.querySelectorAll(".head")) head.style.transform = `translateX(${time / doc.duration_ms * 100}%)`;
   updateControls.forEach((update) => update());
@@ -722,8 +717,11 @@ const at = () => Math.floor(time) % doc.duration_ms;
 
 let lastTick = performance.now();
 function tick(now) {
-  if (doc && playing && !chip) {
-    time = (time + now - lastTick) % doc.duration_ms;
+  if (doc && playing) {
+    if (!chip) {
+      time = (time + now - lastTick) % doc.duration_ms;
+      stale = true;
+    }
     showTime();
   }
   lastTick = now;
