@@ -37,6 +37,9 @@
   #stage { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
   #view { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; }
   canvas { background: #000; border-radius: 6px; cursor: pointer; max-width: 100%; }
+  .caption { color: var(--muted); align-self: start; }
+  .caption[hidden], #wire[hidden] { display: none; }
+  #wire { flex: none; }
   #led { color: var(--muted); font-variant-numeric: tabular-nums; }
   #side { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
   #layers { display: flex; flex-direction: column; gap: 4px; }
@@ -89,7 +92,10 @@
   <button id="connect">Connect agent</button>
 </header>
 <section id="stage">
+  <span class="caption" hidden>Arranged</span>
   <div id="view"><canvas id="leds"></canvas></div>
+  <span class="caption" hidden>Straight, in the order of the data line</span>
+  <canvas id="wire" hidden></canvas>
   <div class="row">
     <button id="back" aria-label="Previous frame">◀</button>
     <button id="play">Pause</button>
@@ -148,9 +154,11 @@ const POLL_MS = 500;
 const SAVE_DELAY_MS = 150;
 const UNDO_PAUSE_MS = 600;
 const MAX_PITCH = 40;
+const MAX_WIRE_PITCH = 20;
+const MAX_WIRE_HEIGHT = 0.2; // Of the window.
 
 const $ = (id) => document.getElementById(id);
-let view = createView($("leds"));
+const panes = ["leds", "wire"].map((id) => ({ canvas: $(id), view: createView($(id)), shown: null }));
 
 let name = null;
 let doc = null;
@@ -244,12 +252,39 @@ async function pull() {
 function show(next, { width, height, layers }) {
   scene = { ...next, width, height, layers: layers.filter((item) => !item.hidden) };
   $("leds").style.width = `min(100cqw, ${width / height * 100}cqh, ${width * MAX_PITCH}px)`;
-  stale = true;
+  arrange();
   try {
-    view?.show(scene);
+    for (const { view, shown } of panes) if (shown) view?.show(scene);
   } catch (error) {
     say(error.message);
   }
+}
+
+// Strips are visible twice: where they are, and as one straight line that wraps when it is too long.
+function arrange() {
+  if (!scene) return;
+  const { width, height, leds, dot } = scene;
+  const arranged = Boolean(scene.positions);
+  const [place, wire] = panes;
+  place.shown = { width, height, dot, arranged };
+  wire.shown = arranged ? wrap(leds) : null;
+  $("wire").hidden = !arranged;
+  for (const caption of document.querySelectorAll(".caption")) caption.hidden = !arranged;
+  stale = true;
+}
+
+function wrap(leds) {
+  const style = getComputedStyle($("stage"));
+  const across = $("stage").clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const down = innerHeight * MAX_WIRE_HEIGHT;
+  const columns = (pitch) => Math.min(leds, Math.max(1, Math.floor(across / pitch)));
+  let pitch = MAX_WIRE_PITCH;
+  while (pitch > 1 && Math.ceil(leds / columns(pitch)) * pitch > down) pitch -= 1;
+  // Even one pixel per LED can be too large, then the picture is scaled down.
+  const width = Math.min(leds, Math.max(columns(pitch), Math.ceil(Math.sqrt(leds * across / down))));
+  const height = Math.ceil(leds / width);
+  $("wire").style.width = `${Math.min(width * pitch, across, down * width / height)}px`;
+  return { width, height, dot: 0.75, arranged: false };
 }
 
 async function save() {
@@ -589,10 +624,8 @@ function draw() {
       params[`layer${i}_${title.replaceAll("_", "U")}`] = valueAt(param, at());
     }
   });
-  const color = view?.draw({
-    t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led,
-    displayWidth: $("leds").clientWidth * devicePixelRatio,
-  });
+  const frame = { t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led };
+  const [color] = panes.map(({ view, shown }) => shown && view?.draw({ ...frame, shown }));
   if (!color) return;
   const [x, y] = scene.positions?.[led] ?? [led % scene.width, Math.floor(led / scene.width)];
   const [r, g, b] = color;
@@ -696,26 +729,30 @@ $("back").onclick = () => seek(Math.ceil(time / FRAME_MS - 1) * FRAME_MS);
 $("forward").onclick = () => seek(Math.floor(time / FRAME_MS + 1) * FRAME_MS);
 $("time").onfocus = () => setPlaying(false);
 $("time").onchange = () => seek($("time").valueAsNumber || 0);
-$("leds").onclick = (event) => {
-  if (!scene) return;
-  const { width, height, positions } = scene;
-  const x = event.offsetX / $("leds").clientWidth * width - 0.5;
-  const y = event.offsetY / $("leds").clientHeight * height - 0.5;
-  if (positions) {
-    const distances = positions.map((position) => Math.hypot(position[0] - x, position[1] - y));
-    led = distances.reduce((best, distance, i) => distance < distances[best] ? i : best, 0);
-  } else {
-    led = clamp(Math.round(y), 0, height - 1) * width + clamp(Math.round(x), 0, width - 1);
-  }
-  stale = true;
-};
+for (const pane of panes) {
+  pane.canvas.onclick = (event) => {
+    if (!pane.shown) return;
+    const { width, height, arranged } = pane.shown;
+    const x = event.offsetX / pane.canvas.clientWidth * width - 0.5;
+    const y = event.offsetY / pane.canvas.clientHeight * height - 0.5;
+    if (arranged) {
+      const distances = scene.positions.map((position) => Math.hypot(position[0] - x, position[1] - y));
+      led = distances.reduce((best, distance, i) => distance < distances[best] ? i : best, 0);
+    } else {
+      const i = clamp(Math.round(y), 0, height - 1) * width + clamp(Math.round(x), 0, width - 1);
+      led = Math.min(i, scene.leds - 1);
+    }
+    stale = true;
+  };
+  pane.canvas.addEventListener("webglcontextlost", (event) => event.preventDefault());
+  pane.canvas.addEventListener("webglcontextrestored", () => {
+    pane.view = createView(pane.canvas);
+    if (pane.shown) pane.view.show(scene);
+    stale = true;
+  });
+}
 new ResizeObserver(() => { stale = true; }).observe($("leds"));
-$("leds").addEventListener("webglcontextlost", (event) => event.preventDefault());
-$("leds").addEventListener("webglcontextrestored", () => {
-  view = createView($("leds"));
-  if (scene) view.show(scene);
-  stale = true;
-});
+new ResizeObserver(arrange).observe($("stage"));
 scrub($("ruler"));
 document.onkeydown = (event) => {
   if (event.key !== " " || event.target !== document.body) return;
@@ -763,7 +800,7 @@ $("copy").onclick = () => navigator.clipboard.writeText($("text").textContent);
 
 poll();
 requestAnimationFrame(tick);
-if (!view) say("The preview needs WebGL 2, which this browser does not offer.");
+if (!panes[0].view) say("The preview needs WebGL 2, which this browser does not offer.");
 </script>
 </body>
 </html>

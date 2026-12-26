@@ -57,6 +57,9 @@ leds = 60
 path = [[0.0, 0.0], [15.0, 0.0], [15.0, 7.5]]
 ```
 
+The editor shows strips twice: arranged, and as one straight line in the order of the data line.
+`spiral`, `snake`, `snowflake` and `strip-arch` are examples.
+
 Up to 1,048,576 LEDs are possible, for example 1024 × 1024.
 The browser needs WebGL 2 and draws them on the GPU.
 
