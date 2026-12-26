@@ -50,24 +50,27 @@ const hex = (value) => `0x${(value >>> 0).toString(16).padStart(8, "0")}`;
 export class Chip {
   strip;
   /// The time since the start, and how much of it the CPU slept.
-  now = 0;
-  slept = 0;
+  now;
+  slept;
 
+  #leds;
   #uptimeAtStart;
-  #pc = BOOT_START;
-  #isSleeping = false;
-  #control = new Map([[CSR.mstatus, MACHINE]]);
-  #devices = new Uint32Array(DEVICES_SIZE / 4);
-  #cycle = 24; // Ticks per cycle of the CPU, which starts with half of the 40 MHz crystal.
-  /// The running code spends a budget of cycles until then.
-  #end = 0;
+  #pc;
+  #isSleeping;
+  #control;
+  #devices;
   #rmt;
+  /// Ticks per cycle of the CPU.
+  #cycle;
+  /// The running code spends a budget of cycles until then.
+  #end;
   #recompiler;
   #memory;
   #registers;
 
-  /// `image` is what is in the flash. The system timer starts at `uptimeMs`.
-  constructor(image, { leds, uptimeMs = 0 }) {
+  /// `image` is what is in the flash.
+  constructor(image, leds) {
+    this.#leds = leds;
     this.#recompiler = new Recompiler({
       fetch: (address) => this.#fetch(address),
       load: (address, kind, budget) => this.#load(address >>> 0, kind, budget),
@@ -82,13 +85,27 @@ export class Chip {
       throw new Error("This is not an image that the chip can start.");
     }
 
-    this.strip = new Strip(leds);
+    this.start();
+  }
+
+  /// Turns the chip off and on again. The system timer starts at `uptimeMs`.
+  start(uptimeMs = 0) {
+    this.now = this.slept = this.#end = 0;
+    this.#uptimeAtStart = uptimeMs * TICKS_PER_MS;
+    this.#pc = BOOT_START;
+    this.#isSleeping = false;
+    this.#control = new Map([[CSR.mstatus, MACHINE]]);
+    new Uint8Array(this.#memory.buffer, this.#place(RAM_START), RAM_SIZE).fill(0);
+    this.#recompiler.forgetRam();
+
+    this.strip = new Strip(this.#leds);
     this.#rmt = new Rmt((isHigh, ticks) => {
       if (this.#isConnected()) this.strip.signal(isHigh, ticks);
     });
-    this.#uptimeAtStart = uptimeMs * TICKS_PER_MS;
-    this.#devices[SYSCLK_CONF - DEVICES_START >> 2] = 1;
+    this.#devices = new Uint32Array(DEVICES_SIZE / 4);
+    this.#devices[SYSCLK_CONF - DEVICES_START >> 2] = 1; // Half of the 40 MHz crystal.
     this.#devices[CPU_PER_CONF - DEVICES_START >> 2] = 1 << 2;
+    this.#cycle = this.#cycleTicks();
   }
 
   get uptimeMs() {
@@ -145,8 +162,7 @@ export class Chip {
 
   #fetch(address) {
     const place = this.#place(address);
-    if (place === undefined) throw new Error(`The chip crashed: there is no code at ${hex(address)}.`);
-    return this.#memory.getInt32(place, true);
+    return place === undefined ? 0 : this.#memory.getInt32(place, true); // 0 is an illegal instruction.
   }
 
   #load(address, kind, budget) {
