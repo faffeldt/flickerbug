@@ -40,6 +40,18 @@ pub fn to_rust(name: &str, animation: &Animation) -> Result<String, String> {
             tracks.push_str("    ]);\n");
             writeln!(layers, "            let {param} = layer_{i}_{param};").unwrap();
         }
+        for (bitmap, rows) in &layer.bitmaps {
+            writeln!(tracks, "    let layer_{i}_{bitmap}: &[&str] = &[").unwrap();
+            for row in rows.lines() {
+                writeln!(tracks, "        {row:?},").unwrap();
+            }
+            tracks.push_str("    ];\n");
+            writeln!(
+                layers,
+                "            let {bitmap} = |x: f32, y: f32| bitmap(layer_{i}_{bitmap}, x, y);"
+            )
+            .unwrap();
+        }
         for line in layer.code.trim().lines() {
             writeln!(layers, "            {line}").unwrap();
         }

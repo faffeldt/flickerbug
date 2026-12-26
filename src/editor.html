@@ -45,6 +45,8 @@
   .layer .name { flex: 1; text-align: left; background: none; border: 0; }
   .layer.off .name { color: var(--muted); text-decoration: line-through; }
   textarea { width: 100%; flex: 1; min-height: 180px; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
+  #bitmaps { display: flex; flex-direction: column; gap: 6px; }
+  #bitmaps textarea { white-space: pre; overflow: auto; line-height: 1; resize: vertical; }
   #message { color: var(--error); white-space: pre-wrap; margin: 0; font: 12px/1.4 ui-monospace, monospace; }
   #message:empty { display: none; }
   #timeline { max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
@@ -97,6 +99,12 @@
   <div id="layers"></div>
   <label class="row">Name <input id="layer-name" class="grow"></label>
   <textarea id="code" aria-label="Layer code" spellcheck="false" autocapitalize="off"></textarea>
+  <form id="add-bitmap" class="row">
+    <h2 class="grow">Bitmaps</h2>
+    <input name="name" placeholder="new bitmap" aria-label="New bitmap name" required size="10">
+    <button>Add</button>
+  </form>
+  <div id="bitmaps"></div>
   <p id="message" role="status"></p>
 </section>
 <section id="timeline">
@@ -460,9 +468,26 @@ function renderLayers() {
   $("layers").replaceChildren(...rows.reverse());
 }
 
+function renderBitmaps() {
+  $("bitmaps").replaceChildren(...Object.entries(layer()?.bitmaps ?? {}).map(([title, value]) => {
+    const rows = h("textarea", {
+      value, ariaLabel: `${title} bitmap`, spellcheck: false, rows: Math.min(value.split("\n").length, 16),
+      style: { minHeight: "0", flex: "none" },
+    });
+    rows.oninput = () => change(() => { layer().bitmaps[title] = rows.value; }, rows);
+    const remove = h("button", { textContent: "✕", title: "Remove bitmap", ariaLabel: `Remove ${title}` });
+    remove.onclick = () => {
+      change(() => { delete layer().bitmaps[title]; });
+      renderBitmaps();
+    };
+    return h("div", {}, h("div", { className: "row" }, h("span", { className: "grow", textContent: title }), remove), rows);
+  }));
+}
+
 function render() {
   selected = null;
   renderLayers();
+  renderBitmaps();
   renderParams();
   const current = layer();
   $("layer-name").disabled = $("code").disabled = !current;
@@ -595,6 +620,15 @@ $("add-layer").onclick = () => {
   change(() => { doc.layers.push({ name: `layer ${doc.layers.length + 1}`, code: "below\n", params: {} }); });
   layerIndex = doc.layers.length - 1;
   render();
+};
+$("add-bitmap").onsubmit = (event) => {
+  event.preventDefault();
+  const title = event.target.elements.name.value;
+  if (!layer() || layer().bitmaps?.[title]) return say("This bitmap cannot be added.");
+  const smiley = ".#.#.\n.....\n#...#\n.###.\n";
+  change(() => { layer().bitmaps = { ...layer().bitmaps, [title]: smiley }; });
+  event.target.reset();
+  renderBitmaps();
 };
 $("add-param").onsubmit = (event) => {
   event.preventDefault();

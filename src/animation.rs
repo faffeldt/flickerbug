@@ -25,6 +25,9 @@ pub struct Layer {
     pub code: String,
     #[serde(default)]
     pub params: BTreeMap<String, Param>,
+    /// Pictures the code can look up, one line per row with `#` for lit pixels and `.` for the others.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bitmaps: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

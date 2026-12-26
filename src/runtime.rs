@@ -175,6 +175,17 @@ pub fn noise(x: f32, y: f32, z: f32) -> f32 {
     lerp(plane(z0), plane(z0 + 1.0), along_z)
 }
 
+pub fn bitmap(rows: &[impl AsRef<str>], x: f32, y: f32) -> f32 {
+    let (x, y) = (floor(x), floor(y));
+    if x < 0.0 || y < 0.0 {
+        return 0.0;
+    }
+    let pixel = rows
+        .get(y as usize)
+        .and_then(|row| row.as_ref().as_bytes().get(x as usize));
+    if pixel == Some(&b'#') { 1.0 } else { 0.0 }
+}
+
 pub fn rgb(r: f32, g: f32, b: f32) -> Color {
     Color { r, g, b }
 }

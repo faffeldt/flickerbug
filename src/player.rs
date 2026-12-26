@@ -22,6 +22,12 @@ const VARIABLES: [(&str, Type); 7] = [
     ("below", Type::Color),
 ];
 
+const NAME_RULE: &str = "use a unique lowercase name that is not a built-in variable or function";
+
+fn is_free_name(name: &str) -> bool {
+    formula::is_plain_name(name) && !VARIABLES.iter().any(|(taken, _)| *taken == name)
+}
+
 pub struct Player {
     pub width: usize,
     pub height: usize,
@@ -67,7 +73,18 @@ impl Player {
                 variables.push((name, track.kind()));
                 tracks.push(track);
             }
-            let formula = Formula::compile(&layer.code, &variables).map_err(in_layer)?;
+            for (name, rows) in &layer.bitmaps {
+                if !is_free_name(name) || layer.params.contains_key(name) {
+                    return Err(in_layer(format!("bitmap {name:?}: {NAME_RULE}")));
+                }
+                if rows.contains(|pixel| !matches!(pixel, '#' | '.' | '\n')) {
+                    return Err(in_layer(format!(
+                        "bitmap {name:?}: only use # and . in rows"
+                    )));
+                }
+            }
+            let formula =
+                Formula::compile(&layer.code, &variables, &layer.bitmaps).map_err(in_layer)?;
             if !layer.hidden {
                 layers.push(Layer { formula, tracks });
             }
@@ -128,8 +145,8 @@ impl Player {
 impl Track {
     fn new(name: &str, param: &Param) -> Result<Self, String> {
         let error = |message: &str| Err(format!("param {name:?}: {message}"));
-        if !formula::is_plain_name(name) || VARIABLES.iter().any(|(taken, _)| *taken == name) {
-            return error("use a lowercase name that is not a built-in variable or function");
+        if !is_free_name(name) {
+            return error(NAME_RULE);
         }
         if [param.min, param.max]
             .iter()
