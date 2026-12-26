@@ -1,0 +1,188 @@
+width = 160
+height = 24
+duration_ms = 12000
+
+[[layers]]
+name = "far snow"
+code = '''
+// One flake per column of cells. Whole falls per loop, so the end meets the start.
+let cell = floor(x / 5.0);
+let phase = random(cell, 1.0, 5.0);
+let falls = floor(speed) + floor(random(cell, 2.0, 5.0) * 3.0);
+let drift = sin((progress * 6.0 + phase) * 6.2832) * sway;
+let flake_x = (cell + 0.3 + 0.4 * random(cell, 3.0, 5.0)) * 5.0 + drift;
+let flake_y = fract(progress * falls + phase) * (height + 8.0) - 4.0;
+let distance = hypot(x - flake_x, y - flake_y);
+let glow = exp(-distance * distance / (size * size));
+let halo = 0.25 * exp(-distance / size);
+below + color * (glow + halo) * brightness
+'''
+
+[layers.params.brightness]
+min = 0.0
+max = 2.0
+keys = [{ at_ms = 0, value = 0.45 }]
+
+[layers.params.color]
+keys = [{ at_ms = 0, value = "#ff60b0" }]
+
+[layers.params.size]
+min = 0.3
+max = 3.0
+keys = [{ at_ms = 0, value = 0.6 }]
+
+[layers.params.speed]
+min = 1.0
+max = 10.0
+keys = [{ at_ms = 0, value = 3.0 }]
+
+[layers.params.sway]
+min = 0.0
+max = 2.0
+keys = [{ at_ms = 0, value = 0.5 }]
+
+[[layers]]
+name = "robots"
+code = '''
+let spacing = width / count;
+let robot = floor(x / spacing);
+let column = floor(x - robot * spacing - (spacing - 11.0) / 2.0);
+
+// Even beats lean to one side, odd beats jump. Neighbours are one beat apart.
+let step = (floor(progress * beats) + robot) % 4.0;
+let jumping = step % 2.0 == 1.0;
+let row = y - (height - 14.0) + if jumping { 1.0 } else { 0.0 };
+let body = if jumping {
+    jump(column, row)
+} else if step == 0.0 {
+    lean(column, row)
+} else {
+    lean(10.0 - column, row)
+};
+
+let color = hsv(progress * color_cycles + robot / count, 1.0, 1.0);
+let shaded = color * (1.0 - 0.05 * row);
+mix(mix(below, shaded, body), rgb(1.0, 1.0, 1.0), eyes(column, row))
+'''
+
+[layers.params.beats]
+min = 4.0
+max = 48.0
+keys = [{ at_ms = 0, value = 24.0 }]
+
+[layers.params.color_cycles]
+min = 1.0
+max = 12.0
+keys = [{ at_ms = 0, value = 3.0 }]
+
+[layers.params.count]
+min = 1.0
+max = 10.0
+keys = [{ at_ms = 0, value = 5.0 }]
+
+[layers.bitmaps]
+eyes = '''
+...........
+...........
+....#.#....
+'''
+jump = '''
+.....#.....
+...#####...
+...#.#.#...
+...#####...
+#....#....#
+##.#####.##
+.#########.
+...#####...
+...#####...
+...#####...
+..##...##..
+..#.....#..
+.##.....##.
+'''
+lean = '''
+.....#.....
+...#####...
+...#.#.#...
+...#####...
+#....#.....
+##.#####...
+.########..
+...#####.#.
+...#####.##
+...#####..#
+...#...#...
+...#...#...
+..##...#...
+.......##..
+'''
+
+[[layers]]
+name = "near snow"
+code = '''
+// One flake per column of cells. Whole falls per loop, so the end meets the start.
+let cell = floor(x / 9.0);
+let phase = random(cell, 1.0, 9.0);
+let falls = floor(speed) + floor(random(cell, 2.0, 9.0) * 3.0);
+let drift = sin((progress * 6.0 + phase) * 6.2832) * sway;
+let flake_x = (cell + 0.3 + 0.4 * random(cell, 3.0, 9.0)) * 9.0 + drift;
+let flake_y = fract(progress * falls + phase) * (height + 8.0) - 4.0;
+let distance = hypot(x - flake_x, y - flake_y);
+let glow = exp(-distance * distance / (size * size));
+let halo = 0.25 * exp(-distance / size);
+below + color * (glow + halo) * brightness
+'''
+
+[layers.params.brightness]
+min = 0.0
+max = 2.0
+keys = [{ at_ms = 0, value = 1.0 }]
+
+[layers.params.color]
+keys = [{ at_ms = 0, value = "#ff2090" }]
+
+[layers.params.size]
+min = 0.3
+max = 3.0
+keys = [{ at_ms = 0, value = 1.1 }]
+
+[layers.params.speed]
+min = 1.0
+max = 10.0
+keys = [{ at_ms = 0, value = 5.0 }]
+
+[layers.params.sway]
+min = 0.0
+max = 2.0
+keys = [{ at_ms = 0, value = 1.0 }]
+
+[[layers]]
+name = "text"
+code = '''
+let lit = message(x - position, y - 1.0);
+let shine = 0.75 + 0.25 * sin((x / 24.0 - progress * 12.0) * 6.2832);
+mix(below * (1.0 - 0.6 * smoothstep(9.0, 7.0, y)), color * shine, lit)
+'''
+
+[layers.params.color]
+keys = [{ at_ms = 0, value = "#60f0ff" }]
+
+[layers.params.position]
+min = -125.0
+max = 160.0
+keys = [
+  { at_ms = 0, value = -125.0 },
+  { at_ms = 12000, value = 160.0 },
+]
+
+[layers.bitmaps]
+message = '''
+#...#.#####.#.....#......###........#####.####...###..#...#.......#####.#.....#####..####.#...#.#####.####..####..#...#..####
+#...#.#.....#.....#.....#...#.......#.....#...#.#...#.##.##.......#.....#.......#...#.....#..#..#.....#...#.#...#.#...#.#....
+#...#.#.....#.....#.....#...#.......#.....#...#.#...#.#.#.#.......#.....#.......#...#.....#.#...#.....#...#.#...#.#...#.#....
+#####.####..#.....#.....#...#.......####..####..#...#.#.#.#.......####..#.......#...#.....##....####..####..####..#...#.#.###
+#...#.#.....#.....#.....#...#.......#.....#.#...#...#.#...#.......#.....#.......#...#.....#.#...#.....#.#...#...#.#...#.#...#
+#...#.#.....#.....#.....#...#.......#.....#..#..#...#.#...#.......#.....#.......#...#.....#..#..#.....#..#..#...#.#...#.#...#
+#...#.#####.#####.#####..###........#.....#...#..###..#...#.......#.....#####.#####..####.#...#.#####.#...#.####...###...####
+'''
