@@ -12,8 +12,20 @@ pub struct Animation {
     pub width: usize,
     pub height: usize,
     pub duration_ms: u32,
+    /// In the order of the data line. Without strips the LEDs fill the whole panel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strips: Vec<Strip>,
     /// Drawn in order, the last one ends up on top.
     pub layers: Vec<Layer>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Strip {
+    /// Spread evenly from the first to the last point.
+    pub leds: usize,
+    /// The corners of the line the strip follows, in the same units as `x` and `y`.
+    pub path: Vec<[f32; 2]>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

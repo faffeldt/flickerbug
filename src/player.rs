@@ -1,27 +1,30 @@
 //! Turns an animation into LED colours.
 
-use std::thread;
+use std::array::from_fn;
 
 use rgb::RGB8;
 
 use crate::{
     animation::{Animation, Ease, KeyValue, Param},
-    formula::{self, Formula, Type, Value},
+    formula::{self, Formula, LANES, Type, Value},
+    layout::Layout,
     runtime,
 };
 
 pub const FRAME_MS: u32 = 20;
-const MAX_LEDS: usize = 4096;
 const MAX_DURATION_MS: u32 = 60_000;
 
-const VARIABLES: [(&str, Type); 7] = [
+/// The first four differ per LED.
+pub const VARIABLES: [(&str, Type); 9] = [
     ("x", Type::Number),
     ("y", Type::Number),
+    ("index", Type::Number),
+    ("below", Type::Color),
     ("width", Type::Number),
     ("height", Type::Number),
+    ("leds", Type::Number),
     ("t", Type::Number),
     ("progress", Type::Number),
-    ("below", Type::Color),
 ];
 
 const NAME_RULE: &str = "use a unique lowercase name that is not a built-in variable or function";
@@ -31,18 +34,18 @@ fn is_free_name(name: &str) -> bool {
 }
 
 pub struct Player {
-    pub width: usize,
-    pub height: usize,
+    pub layout: Layout,
     pub duration_ms: u32,
-    layers: Vec<Layer>,
+    /// Without the hidden ones.
+    pub layers: Vec<Layer>,
 }
 
-struct Layer {
-    formula: Formula,
-    tracks: Vec<Track>,
+pub struct Layer {
+    pub formula: Formula,
+    pub params: Vec<(String, Track)>,
 }
 
-enum Track {
+pub enum Track {
     Number(Vec<runtime::Key<f32>>),
     Color(Vec<runtime::Key<runtime::Color>>),
 }
@@ -50,15 +53,8 @@ enum Track {
 impl Player {
     /// Fails with a message for the author if the animation is not valid.
     pub fn new(animation: &Animation) -> Result<Self, String> {
-        let &Animation {
-            width,
-            height,
-            duration_ms,
-            ..
-        } = animation;
-        if width == 0 || height == 0 || width.saturating_mul(height) > MAX_LEDS {
-            return Err(format!("width * height must be between 1 and {MAX_LEDS}"));
-        }
+        let layout = Layout::new(animation)?;
+        let duration_ms = animation.duration_ms;
         if !(FRAME_MS..=MAX_DURATION_MS).contains(&duration_ms) {
             return Err(format!(
                 "duration_ms must be between {FRAME_MS} and {MAX_DURATION_MS}"
@@ -69,11 +65,11 @@ impl Player {
         for layer in &animation.layers {
             let in_layer = |error: String| format!("layer {:?}: {error}", layer.name);
             let mut variables = VARIABLES.to_vec();
-            let mut tracks = Vec::new();
+            let mut params = Vec::new();
             for (name, param) in &layer.params {
                 let track = Track::new(name, param).map_err(in_layer)?;
                 variables.push((name, track.kind()));
-                tracks.push(track);
+                params.push((name.clone(), track));
             }
             for (name, rows) in &layer.bitmaps {
                 if !is_free_name(name) || layer.params.contains_key(name) {
@@ -88,12 +84,11 @@ impl Player {
             let formula =
                 Formula::compile(&layer.code, &variables, &layer.bitmaps).map_err(in_layer)?;
             if !layer.hidden {
-                layers.push(Layer { formula, tracks });
+                layers.push(Layer { formula, params });
             }
         }
         Ok(Self {
-            width,
-            height,
+            layout,
             duration_ms,
             layers,
         })
@@ -101,61 +96,46 @@ impl Player {
 
     pub fn frame(&self, t_ms: u32) -> Vec<RGB8> {
         let t_ms = (t_ms % self.duration_ms) as f32;
+        let number = |value: f32| Value::Number([value; LANES]);
+        let black = [runtime::rgb(0.0, 0.0, 0.0); LANES];
         let mut layers: Vec<(&Formula, Vec<Value>)> = self
             .layers
             .iter()
             .map(|layer| {
                 let mut variables = vec![
-                    Value::Number(0.0),
-                    Value::Number(0.0),
-                    Value::Number(self.width as f32),
-                    Value::Number(self.height as f32),
-                    Value::Number(t_ms / 1000.0),
-                    Value::Number(t_ms / self.duration_ms as f32),
-                    Value::Color(runtime::rgb(0.0, 0.0, 0.0)),
+                    number(0.0),
+                    number(0.0),
+                    number(0.0),
+                    Value::Color(black),
+                    number(self.layout.width as f32),
+                    number(self.layout.height as f32),
+                    number(self.layout.leds as f32),
+                    number(t_ms / 1000.0),
+                    number(t_ms / self.duration_ms as f32),
                 ];
-                variables.extend(layer.tracks.iter().map(|track| track.at(t_ms)));
-                (&layer.formula, variables)
+                variables.extend(layer.params.iter().map(|(_, track)| track.at(t_ms)));
+                (&layer.formula, layer.formula.memory(variables))
             })
             .collect();
-        let mut memory = Vec::new();
 
-        (0..self.width * self.height)
-            .map(|i| {
-                let mut below = runtime::rgb(0.0, 0.0, 0.0);
-                for (formula, variables) in &mut layers {
-                    variables[0] = Value::Number((i % self.width) as f32);
-                    variables[1] = Value::Number((i / self.width) as f32);
-                    variables[6] = Value::Color(below);
-                    below = formula.eval(variables, &mut memory);
-                }
-                below.to_rgb8()
-            })
-            .collect()
-    }
-
-    /// The whole loop as RGB bytes, one frame every `FRAME_MS`.
-    pub fn loop_bytes(&self) -> Vec<u8> {
-        let times: Vec<u32> = (0..self.duration_ms).step_by(FRAME_MS as usize).collect();
-        let threads = thread::available_parallelism().map_or(1, usize::from);
-        thread::scope(|scope| {
-            let parts: Vec<_> = times
-                .chunks(times.len().div_ceil(threads))
-                .map(|times| {
-                    scope.spawn(|| {
-                        times
-                            .iter()
-                            .flat_map(|&t_ms| self.frame(t_ms))
-                            .flat_map(|led| [led.r, led.g, led.b])
-                            .collect::<Vec<u8>>()
-                    })
-                })
-                .collect();
-            parts
-                .into_iter()
-                .flat_map(|part| part.join().expect("drawing a valid animation cannot fail"))
-                .collect()
-        })
+        let mut leds = vec![RGB8::default(); self.layout.leds];
+        for (chunk, leds) in leds.chunks_mut(LANES).enumerate() {
+            // The last chunk repeats its last LED to fill all lanes.
+            let index: [usize; LANES] = from_fn(|lane| chunk * LANES + lane.min(leds.len() - 1));
+            let position = index.map(|led| self.layout.position(led));
+            let mut below = black;
+            for (formula, memory) in &mut layers {
+                memory[0] = Value::Number(position.map(|[x, _]| x));
+                memory[1] = Value::Number(position.map(|[_, y]| y));
+                memory[2] = Value::Number(index.map(|led| led as f32));
+                memory[3] = Value::Color(below);
+                below = formula.eval(memory);
+            }
+            for (led, color) in leds.iter_mut().zip(below) {
+                *led = color.to_rgb8();
+            }
+        }
+        leds
     }
 }
 
@@ -205,7 +185,7 @@ impl Track {
         }
     }
 
-    fn kind(&self) -> Type {
+    pub fn kind(&self) -> Type {
         match self {
             Track::Number(_) => Type::Number,
             Track::Color(_) => Type::Color,
@@ -214,8 +194,8 @@ impl Track {
 
     fn at(&self, t_ms: f32) -> Value {
         match self {
-            Track::Number(keys) => Value::Number(runtime::keyed(t_ms, keys)),
-            Track::Color(keys) => Value::Color(runtime::keyed(t_ms, keys)),
+            Track::Number(keys) => Value::Number([runtime::keyed(t_ms, keys); LANES]),
+            Track::Color(keys) => Value::Color([runtime::keyed(t_ms, keys); LANES]),
         }
     }
 }

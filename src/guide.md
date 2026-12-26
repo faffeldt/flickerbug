@@ -1,4 +1,4 @@
-flickerbug edits looping LED matrix animations.
+flickerbug edits looping animations for LED panels and strips.
 A person may have the same animation open in the browser, where your changes appear at once.
 Read before you write, render after you write, and look at the image before you say it is done.
 
@@ -51,6 +51,18 @@ keys = [{ at_ms = 0, value = "#ff8800" }]
   #####
   '''
   ```
+- Without `[[strips]]` the LEDs fill the panel. A straight strip is a panel with `height = 1`.
+  For LEDs in any other shape, list the strips in the order of the data line, before the layers:
+
+  ```toml
+  [[strips]]
+  leds = 60
+  path = [[0.0, 0.0], [15.0, 0.0], [15.0, 7.5]]
+  ```
+
+  The LEDs are spread evenly from the first to the last point, corners in between are optional.
+  Points use the same units as `x` and `y` and lie between 0 and `width - 1` or `height - 1`.
+  For a ring, use many short lines and end one LED before the first point.
 - To loop without a jump, the state at `duration_ms` must match the state at 0.
 - `hidden = true` turns a layer off.
 
@@ -59,8 +71,10 @@ Numbers need a decimal point: `16.0`, not `16`.
 Colours can be added, subtracted and multiplied by a number. Channels are 0..1 and clamped at the end.
 
 Variables:
-- `x`, `y`: LED position, whole numbers from the top left
-- `width`, `height`: matrix size
+- `x`, `y`: LED position from the top left, whole numbers on a panel, any number on strips
+- `width`, `height`: size of the panel, or of the area the strips are in
+- `index`: number of the LED on the data line from 0, use it for effects that run along a strip
+- `leds`: number of LEDs
 - `t`: seconds since the loop started
 - `progress`: 0..1 through the loop
 - `below`: colour from the layers before this one

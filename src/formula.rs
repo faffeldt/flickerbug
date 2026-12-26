@@ -2,7 +2,7 @@
 //!
 //! Everything accepted here must also compile as Rust. When in doubt, reject it.
 
-use std::collections::BTreeMap;
+use std::{array::from_fn, collections::BTreeMap};
 
 use proc_macro2::{Span, TokenStream, TokenTree};
 use syn::{BinOp, Block, Expr, Lit, Pat, Stmt, UnOp, parse::Parser, spanned::Spanned};
@@ -16,17 +16,26 @@ pub enum Type {
     Color,
 }
 
-#[derive(Clone, Copy, Debug)]
+/// Formulas run for this many LEDs at once, so walking the tree costs little per LED.
+pub const LANES: usize = 64;
+
+pub type Lanes<T> = [T; LANES];
+
+#[derive(Clone, Copy)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a box per value would cost more than copying"
+)]
 pub enum Value {
-    Number(f32),
-    Bool(bool),
-    Color(Color),
+    Number(Lanes<f32>),
+    Bool(Lanes<bool>),
+    Color(Lanes<Color>),
 }
 
 pub struct Function {
-    name: &'static str,
+    pub name: &'static str,
     args: &'static [Type],
-    returns: Type,
+    pub returns: Type,
     call: fn(&[Value]) -> Value,
     pub help: &'static str,
 }
@@ -38,10 +47,10 @@ macro_rules! functions {
             args: &[$(Type::$type),*],
             returns: Type::$returns,
             call: |args| {
-                let [$(Value::$type($arg)),*] = *args else {
+                let [$(Value::$type($arg)),*] = args else {
                     unreachable!("arguments are type checked");
                 };
-                Value::$returns(runtime::$name($($arg),*))
+                Value::$returns(from_fn(|lane| runtime::$name($($arg[lane]),*)))
             },
             help: concat!(
                 stringify!($name),
@@ -80,17 +89,18 @@ pub const FUNCTIONS: &[Function] = functions! {
 };
 
 pub struct Formula {
-    code: Node,
+    pub code: Node,
     slots: usize,
-    bitmaps: Vec<Vec<String>>,
+    pub bitmaps: Vec<Vec<String>>,
 }
 
-enum Node {
-    Const(Value),
+pub enum Node {
+    Number(f32),
+    Bool(bool),
     Slot(usize),
     Negate(Box<Node>),
     Not(Box<Node>),
-    Binary(Operator, Box<(Node, Node)>),
+    Binary(&'static Operator, Box<(Node, Node)>),
     If(Box<(Node, Node, Node)>),
     Call(&'static Function, Vec<Node>),
     Bitmap(usize, Box<(Node, Node)>),
@@ -98,7 +108,7 @@ enum Node {
 }
 
 impl Formula {
-    /// `variables` are the names the formula can use. `eval` takes their values in the same order.
+    /// `variables` are the names the formula can use. `memory` takes their values in the same order.
     /// `bitmaps` are callable like functions.
     pub fn compile(
         source: &str,
@@ -137,10 +147,13 @@ impl Formula {
         })
     }
 
-    pub fn eval(&self, variables: &[Value], memory: &mut Vec<Value>) -> Color {
-        memory.clear();
-        memory.extend_from_slice(variables);
-        memory.resize(self.slots, Value::Bool(false));
+    /// What `eval` works on. The variables come first and can be changed between runs.
+    pub fn memory(&self, mut variables: Vec<Value>) -> Vec<Value> {
+        variables.resize(self.slots, Value::Bool([false; LANES]));
+        variables
+    }
+
+    pub fn eval(&self, memory: &mut [Value]) -> Lanes<Color> {
         match self.code.eval(memory, &self.bitmaps) {
             Value::Color(color) => color,
             _ => unreachable!("the result is type checked"),
@@ -252,9 +265,7 @@ impl Compiler<'_> {
             Expr::Lit(literal) => match &literal.lit {
                 Lit::Float(float) if matches!(float.suffix(), "" | "f32") => {
                     match float.base10_parse::<f32>() {
-                        Ok(value) if value.is_finite() => {
-                            Ok((Node::Const(Value::Number(value)), Type::Number))
-                        }
+                        Ok(value) if value.is_finite() => Ok((Node::Number(value), Type::Number)),
                         _ => error("this number is too large".into()),
                     }
                 }
@@ -262,7 +273,7 @@ impl Compiler<'_> {
                     "numbers need a decimal point, write {}.0",
                     int.base10_digits()
                 )),
-                Lit::Bool(value) => Ok((Node::Const(Value::Bool(value.value)), Type::Bool)),
+                Lit::Bool(value) => Ok((Node::Bool(value.value), Type::Bool)),
                 _ => error("this kind of value is not supported".into()),
             },
             Expr::Path(path) => {
@@ -286,7 +297,7 @@ impl Compiler<'_> {
                 let (left, left_type) = self.expr(&binary.left)?;
                 let (right, right_type) = self.expr(&binary.right)?;
                 match operator(&binary.op, left_type, right_type) {
-                    Some((kind, op)) => Ok((Node::Binary(op, Box::new((left, right))), kind)),
+                    Some(op) => Ok((Node::Binary(op, Box::new((left, right))), op.returns)),
                     None => error(format!(
                         "this operator does not work on a {left_type:?} and a {right_type:?}"
                     )),
@@ -351,81 +362,94 @@ impl Compiler<'_> {
     }
 }
 
-type Operator = fn(Value, Value) -> Value;
+pub struct Operator {
+    pub symbol: &'static str,
+    pub returns: Type,
+    call: fn(Value, Value) -> Value,
+}
 
-fn operator(op: &BinOp, left: Type, right: Type) -> Option<(Type, Operator)> {
+fn operator(op: &BinOp, left: Type, right: Type) -> Option<&'static Operator> {
     macro_rules! operator {
-        ($left:ident, $right:ident -> $returns:ident, $compute:expr) => {
-            Some((Type::$returns, |left, right| match (left, right) {
-                (Value::$left(left), Value::$right(right)) => {
-                    Value::$returns($compute(left, right))
-                }
-                _ => unreachable!("operands are type checked"),
-            }))
+        ($left:ident $symbol:tt $right:ident -> $returns:ident) => {
+            Some(&Operator {
+                symbol: stringify!($symbol),
+                returns: Type::$returns,
+                call: |left, right| match (left, right) {
+                    (Value::$left(left), Value::$right(right)) => {
+                        Value::$returns(from_fn(|lane| left[lane] $symbol right[lane]))
+                    }
+                    _ => unreachable!("operands are type checked"),
+                },
+            })
         };
     }
     use Type::{Bool, Color, Number};
     match (op, left, right) {
-        (BinOp::Add(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a + b),
-        (BinOp::Sub(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a - b),
-        (BinOp::Mul(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a * b),
-        (BinOp::Div(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a / b),
-        (BinOp::Rem(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a % b),
-        (BinOp::Add(_), Color, Color) => operator!(Color, Color -> Color, |a, b| a + b),
-        (BinOp::Sub(_), Color, Color) => operator!(Color, Color -> Color, |a, b| a - b),
-        (BinOp::Mul(_), Color, Number) => operator!(Color, Number -> Color, |a, b| a * b),
-        (BinOp::Mul(_), Number, Color) => operator!(Number, Color -> Color, |a, b| a * b),
-        (BinOp::Lt(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a < b),
-        (BinOp::Le(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a <= b),
-        (BinOp::Gt(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a > b),
-        (BinOp::Ge(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a >= b),
-        (BinOp::Eq(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a == b),
-        (BinOp::Ne(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a != b),
-        (BinOp::And(_), Bool, Bool) => operator!(Bool, Bool -> Bool, |a, b| a && b),
-        (BinOp::Or(_), Bool, Bool) => operator!(Bool, Bool -> Bool, |a, b| a || b),
+        (BinOp::Add(_), Number, Number) => operator!(Number + Number -> Number),
+        (BinOp::Sub(_), Number, Number) => operator!(Number - Number -> Number),
+        (BinOp::Mul(_), Number, Number) => operator!(Number * Number -> Number),
+        (BinOp::Div(_), Number, Number) => operator!(Number / Number -> Number),
+        (BinOp::Rem(_), Number, Number) => operator!(Number % Number -> Number),
+        (BinOp::Add(_), Color, Color) => operator!(Color + Color -> Color),
+        (BinOp::Sub(_), Color, Color) => operator!(Color - Color -> Color),
+        (BinOp::Mul(_), Color, Number) => operator!(Color * Number -> Color),
+        (BinOp::Mul(_), Number, Color) => operator!(Number * Color -> Color),
+        (BinOp::Lt(_), Number, Number) => operator!(Number < Number -> Bool),
+        (BinOp::Le(_), Number, Number) => operator!(Number <= Number -> Bool),
+        (BinOp::Gt(_), Number, Number) => operator!(Number > Number -> Bool),
+        (BinOp::Ge(_), Number, Number) => operator!(Number >= Number -> Bool),
+        (BinOp::Eq(_), Number, Number) => operator!(Number == Number -> Bool),
+        (BinOp::Ne(_), Number, Number) => operator!(Number != Number -> Bool),
+        (BinOp::And(_), Bool, Bool) => operator!(Bool && Bool -> Bool),
+        (BinOp::Or(_), Bool, Bool) => operator!(Bool || Bool -> Bool),
         _ => None,
     }
 }
 
 impl Node {
-    fn eval(&self, memory: &mut Vec<Value>, bitmaps: &[Vec<String>]) -> Value {
+    fn eval(&self, memory: &mut [Value], bitmaps: &[Vec<String>]) -> Value {
         match self {
-            Node::Const(value) => *value,
+            Node::Number(value) => Value::Number([*value; LANES]),
+            Node::Bool(value) => Value::Bool([*value; LANES]),
             Node::Slot(slot) => memory[*slot],
-            Node::Negate(value) => match value.eval(memory, bitmaps) {
-                Value::Number(value) => Value::Number(-value),
-                _ => unreachable!("operands are type checked"),
-            },
-            Node::Not(value) => Value::Bool(!value.eval_bool(memory, bitmaps)),
+            Node::Negate(value) => Value::Number(value.eval_number(memory, bitmaps).map(|v| -v)),
+            Node::Not(value) => Value::Bool(value.eval_bool(memory, bitmaps).map(|v| !v)),
             Node::Binary(op, operands) => {
                 let left = operands.0.eval(memory, bitmaps);
                 let right = operands.1.eval(memory, bitmaps);
-                op(left, right)
+                (op.call)(left, right)
             }
             Node::If(parts) => {
                 let (condition, then, otherwise) = &**parts;
-                if condition.eval_bool(memory, bitmaps) {
-                    then.eval(memory, bitmaps)
-                } else {
-                    otherwise.eval(memory, bitmaps)
+                let condition = condition.eval_bool(memory, bitmaps);
+                if condition == [true; LANES] {
+                    return then.eval(memory, bitmaps);
+                }
+                if condition == [false; LANES] {
+                    return otherwise.eval(memory, bitmaps);
+                }
+                let then = then.eval(memory, bitmaps);
+                let otherwise = otherwise.eval(memory, bitmaps);
+                match (then, otherwise) {
+                    (Value::Number(a), Value::Number(b)) => Value::Number(select(condition, a, b)),
+                    (Value::Bool(a), Value::Bool(b)) => Value::Bool(select(condition, a, b)),
+                    (Value::Color(a), Value::Color(b)) => Value::Color(select(condition, a, b)),
+                    _ => unreachable!("branches are type checked"),
                 }
             }
             Node::Call(function, args) => {
-                let mut values = [Value::Bool(false); 3];
+                let mut values = [Value::Bool([false; LANES]); 3];
                 for (value, arg) in values.iter_mut().zip(args) {
                     *value = arg.eval(memory, bitmaps);
                 }
                 (function.call)(&values[..args.len()])
             }
             Node::Bitmap(bitmap, position) => {
-                let x = position.0.eval(memory, bitmaps);
-                let y = position.1.eval(memory, bitmaps);
-                match (x, y) {
-                    (Value::Number(x), Value::Number(y)) => {
-                        Value::Number(runtime::bitmap(&bitmaps[*bitmap], x, y))
-                    }
-                    _ => unreachable!("arguments are type checked"),
-                }
+                let x = position.0.eval_number(memory, bitmaps);
+                let y = position.1.eval_number(memory, bitmaps);
+                Value::Number(from_fn(|lane| {
+                    runtime::bitmap(&bitmaps[*bitmap], x[lane], y[lane])
+                }))
             }
             Node::Block(lets, result) => {
                 for (slot, value) in lets {
@@ -436,9 +460,29 @@ impl Node {
         }
     }
 
-    fn eval_bool(&self, memory: &mut Vec<Value>, bitmaps: &[Vec<String>]) -> bool {
-        matches!(self.eval(memory, bitmaps), Value::Bool(true))
+    fn eval_number(&self, memory: &mut [Value], bitmaps: &[Vec<String>]) -> Lanes<f32> {
+        match self.eval(memory, bitmaps) {
+            Value::Number(value) => value,
+            _ => unreachable!("numbers are type checked"),
+        }
     }
+
+    fn eval_bool(&self, memory: &mut [Value], bitmaps: &[Vec<String>]) -> Lanes<bool> {
+        match self.eval(memory, bitmaps) {
+            Value::Bool(value) => value,
+            _ => unreachable!("conditions are type checked"),
+        }
+    }
+}
+
+fn select<T: Copy>(condition: Lanes<bool>, then: Lanes<T>, otherwise: Lanes<T>) -> Lanes<T> {
+    from_fn(|lane| {
+        if condition[lane] {
+            then[lane]
+        } else {
+            otherwise[lane]
+        }
+    })
 }
 
 #[cfg(test)]
@@ -448,7 +492,8 @@ mod tests {
     fn red(source: &str) -> Result<f32, String> {
         let bitmaps = BTreeMap::from([("dots".to_string(), "#.\n..#".to_string())]);
         let formula = Formula::compile(source, &[("x", Type::Number)], &bitmaps)?;
-        Ok(formula.eval(&[Value::Number(3.0)], &mut Vec::new()).r)
+        let mut memory = formula.memory(vec![Value::Number([3.0; LANES])]);
+        Ok(formula.eval(&mut memory)[0].r)
     }
 
     #[test]

@@ -5,34 +5,65 @@ use rgb::RGB8;
 #[path = "exported/everything.rs"]
 mod everything;
 
-const ANIMATION: &str = include_str!("exported/everything.toml");
-const RUST: &str = include_str!("exported/everything.rs");
+#[rustfmt::skip]
+#[path = "exported/strips.rs"]
+mod strips;
 
-fn animation() -> Animation {
-    Animation::from_toml(ANIMATION).unwrap()
-}
-
-/// `everything.rs` is compiled into this test, so an outdated copy would prove nothing.
-/// Run with `UPDATE_EXPORT=1` to refresh it after an intended change.
-#[test]
-fn compiled_export_is_current() {
-    let rust = export::to_rust("everything", &animation()).unwrap();
+/// The generated modules are compiled into this test, so an outdated copy would prove nothing.
+/// Run with `UPDATE_EXPORT=1` to refresh them after an intended change.
+fn check_current(name: &str, toml: &str, compiled: &str) {
+    let rust = export::to_rust(name, &Animation::from_toml(toml).unwrap()).unwrap();
     if std::env::var_os("UPDATE_EXPORT").is_some() {
-        std::fs::write("tests/exported/everything.rs", rust).unwrap();
+        std::fs::write(format!("tests/exported/{name}.rs"), rust).unwrap();
     } else {
         assert!(
-            rust == RUST,
-            "run UPDATE_EXPORT=1 cargo test compiled_export_is_current"
+            rust == compiled,
+            "run UPDATE_EXPORT=1 cargo test is_current"
         );
     }
 }
 
-#[test]
-fn compiled_export_looks_like_the_editor() {
-    let player = Player::new(&animation()).unwrap();
+fn check_looks_like_the_editor(toml: &str, count: usize, render: fn(u32, &mut [RGB8])) {
+    let player = Player::new(&Animation::from_toml(toml).unwrap()).unwrap();
     for t_ms in (0..5000).step_by(35) {
-        let mut leds = vec![RGB8::default(); everything::WIDTH * everything::HEIGHT];
-        everything::render(t_ms, &mut leds);
+        let mut leds = vec![RGB8::default(); count];
+        render(t_ms, &mut leds);
         assert_eq!(leds, player.frame(t_ms), "at {t_ms} ms");
     }
+}
+
+#[test]
+fn everything_is_current() {
+    check_current(
+        "everything",
+        include_str!("exported/everything.toml"),
+        include_str!("exported/everything.rs"),
+    );
+}
+
+#[test]
+fn everything_looks_like_the_editor() {
+    check_looks_like_the_editor(
+        include_str!("exported/everything.toml"),
+        everything::LEDS,
+        everything::render,
+    );
+}
+
+#[test]
+fn strips_is_current() {
+    check_current(
+        "strips",
+        include_str!("exported/strips.toml"),
+        include_str!("exported/strips.rs"),
+    );
+}
+
+#[test]
+fn strips_looks_like_the_editor() {
+    check_looks_like_the_editor(
+        include_str!("exported/strips.toml"),
+        strips::LEDS,
+        strips::render,
+    );
 }

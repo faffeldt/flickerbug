@@ -36,7 +36,7 @@
   h2 { font-size: 13px; margin: 0; }
   #stage { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
   #view { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; }
-  canvas { background: #000; border-radius: 6px; cursor: pointer; }
+  canvas { background: #000; border-radius: 6px; cursor: pointer; max-width: 100%; }
   #led { color: var(--muted); font-variant-numeric: tabular-nums; }
   #side { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
   #layers { display: flex; flex-direction: column; gap: 4px; }
@@ -45,7 +45,7 @@
   .layer .name { flex: 1; text-align: left; background: none; border: 0; }
   .layer.off .name { color: var(--muted); text-decoration: line-through; }
   textarea { width: 100%; flex: 1; min-height: 180px; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
-  #bitmaps { display: flex; flex-direction: column; gap: 6px; }
+  #bitmaps, #strips { display: flex; flex-direction: column; gap: 6px; }
   #bitmaps textarea { white-space: pre; overflow: auto; line-height: 1; resize: vertical; }
   #message { color: var(--error); white-space: pre-wrap; margin: 0; font: 12px/1.4 ui-monospace, monospace; }
   #message:empty { display: none; }
@@ -54,7 +54,7 @@
   .param > .title { overflow: hidden; text-overflow: ellipsis; }
   .track { position: relative; height: 24px; background: var(--panel); border-radius: 4px; touch-action: none; }
   .ruler { cursor: ew-resize; background: var(--field); }
-  .head { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); pointer-events: none; }
+  .head { position: absolute; inset: 0; border-left: 1px solid var(--accent); pointer-events: none; }
   .key {
     position: absolute; top: 6px; width: 12px; height: 12px; margin-left: -6px; padding: 0;
     transform: rotate(45deg); border-radius: 2px; background: var(--muted); border: 0; cursor: grab; touch-action: none;
@@ -81,7 +81,9 @@
   <label>× <input id="height" type="number" min="1"></label>
   <label>Loop <input id="duration" type="number" min="20" step="100"> ms</label>
   <button id="undo">Undo</button>
-  <button id="rust">Export Rust</button>
+  <select id="export" aria-label="Export">
+    <option value="">Export</option><option value="rust">Rust</option>
+  </select>
   <button id="connect">Connect agent</button>
 </header>
 <section id="stage">
@@ -105,6 +107,10 @@
     <button>Add</button>
   </form>
   <div id="bitmaps"></div>
+  <div class="row">
+    <h2 class="grow">Strips <label id="strips-hint"></label></h2><button id="add-strip">Add strip</button>
+  </div>
+  <div id="strips"></div>
   <p id="message" role="status"></p>
 </section>
 <section id="timeline">
@@ -133,20 +139,22 @@
   <form method="dialog" class="row"><button type="button" id="copy">Copy</button><button>Close</button></form>
 </dialog>
 <script type="module">
+import { createView } from "./view.js";
+
 const FRAME_MS = 20;
 const POLL_MS = 500;
 const SAVE_DELAY_MS = 150;
 const UNDO_PAUSE_MS = 600;
 const MAX_PITCH = 40;
-const MAX_CANVAS = 4096;
 
 const $ = (id) => document.getElementById(id);
-const context = $("leds").getContext("2d");
+let view = createView($("leds"));
 
 let name = null;
 let doc = null;
 let revision = null;
-let film = null;
+let scene = null;
+let stale = true;
 let time = 0;
 let playing = true;
 let led = null;
@@ -202,7 +210,7 @@ async function refreshNames() {
 
 async function open(next) {
   name = next;
-  doc = revision = film = led = null;
+  doc = revision = scene = led = null;
   layerIndex = time = changes = savedChanges = 0;
   undo = [];
   location.hash = name;
@@ -214,29 +222,32 @@ async function open(next) {
 async function pull() {
   const target = name;
   const before = changes;
-  const response = await api(`/${target}`);
+  const response = await api(`/${target}`, { headers: revision ? { "if-none-match": revision } : {} });
+  if (response.status === 304) return;
   const body = response.ok ? await response.json() : await response.text();
   // An edit or another animation that came first must not be overwritten by this older answer.
   if (target !== name || before !== changes) return;
   if (!response.ok) return say(body);
-  if (body.revision === revision) return;
   if (doc) undo.push(JSON.stringify(doc));
   doc = body.animation;
-  revision = body.revision;
+  revision = body.scene.revision;
   savedChanges = changes;
   lastGroup = null;
   say("");
   render();
-  await loadFilm();
+  show(body.scene, doc);
 }
 
-async function loadFilm() {
-  const wanted = revision;
-  const { width, height } = doc;
-  const response = await api(`/${name}/frames`);
-  if (!response.ok) return;
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (wanted === revision) film = { width, height, bytes };
+// Keeps the layers the shader was made from, so edits of their params are visible before they are saved.
+function show(next, { width, height, layers }) {
+  scene = { ...next, width, height, layers: layers.filter((item) => !item.hidden) };
+  $("leds").style.width = `min(100cqw, ${width / height * 100}cqh, ${width * MAX_PITCH}px)`;
+  stale = true;
+  try {
+    view?.show(scene);
+  } catch (error) {
+    say(error.message);
+  }
 }
 
 async function save() {
@@ -244,15 +255,16 @@ async function save() {
   saving = true;
   const target = name;
   const sent = changes;
+  const sentDoc = { ...doc, layers: doc.layers.filter((item) => !item.hidden) };
   try {
     const response = await put(target, { revision, animation: doc });
-    const body = await response.text();
+    const body = response.ok ? await response.json() : await response.text();
     if (target !== name) return;
     if (response.ok) {
-      revision = body;
+      revision = body.revision;
       savedChanges = sent;
       say("");
-      await loadFilm();
+      show(body, sentDoc);
     } else if (response.status === 409) {
       changes = savedChanges;
       await pull();
@@ -279,6 +291,7 @@ function change(edit, group = null) {
 
 function changed() {
   changes += 1;
+  stale = true;
   $("undo").disabled = !undo.length;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, SAVE_DELAY_MS);
@@ -297,22 +310,29 @@ async function poll() {
 
 // Params
 
-// Mirrors `keyed` in runtime.rs, only to show the value at the playhead.
+const channels = (hex) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
+
+// Mirrors `keyed` in runtime.rs. Colours are lists of three channels.
 function valueAt(param, at) {
+  const read = isColor(param) ? (key) => channels(key.value) : (key) => key.value;
   const next = param.keys.findIndex((key) => key.at_ms > at);
-  if (next === 0) return param.keys[0].value;
+  if (next === 0) return read(param.keys[0]);
   const from = param.keys.at(next === -1 ? -1 : next - 1);
-  if (next === -1 || from.ease === "hold") return from.value;
+  if (next === -1 || from.ease === "hold") return read(from);
   const to = param.keys[next];
   let amount = (at - from.at_ms) / (to.at_ms - from.at_ms);
   if (from.ease === "smooth") amount = amount * amount * (3 - 2 * amount);
   const mix = (a, b) => a + (b - a) * amount;
   if (!isColor(param)) return mix(from.value, to.value);
-  const channels = (hex) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
-  const target = channels(to.value);
-  return "#" + channels(from.value)
-    .map((channel, i) => Math.round(mix(channel, target[i])).toString(16).padStart(2, "0"))
-    .join("");
+  const target = read(to);
+  return read(from).map((channel, i) => mix(channel, target[i]));
+}
+
+// The value as it is written in a key.
+function keyValueAt(param, at) {
+  const value = valueAt(param, at);
+  if (!isColor(param)) return value;
+  return "#" + value.map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("");
 }
 
 function setKey(param, value, always) {
@@ -394,7 +414,7 @@ function paramRow([title, param]) {
   if (isColor(param)) {
     const color = h("input", { type: "color", ariaLabel: title });
     color.oninput = () => edit(color.value);
-    updateControls.push(() => { if (document.activeElement !== color || playing) color.value = valueAt(param, time); });
+    updateControls.push(() => { if (document.activeElement !== color || playing) color.value = keyValueAt(param, time); });
     control.append(color, h("span", { className: "grow" }));
   } else {
     const slider = h("input", {
@@ -415,7 +435,7 @@ function paramRow([title, param]) {
   const addKey = h("button", { textContent: "◆", title: "Add a key at the playhead", ariaLabel: `Add ${title} key` });
   addKey.onclick = () => {
     setPlaying(false);
-    change(() => { selected = setKey(param, valueAt(param, time), true); });
+    change(() => { selected = setKey(param, keyValueAt(param, time), true); });
     refreshRows.forEach((refresh) => refresh());
   };
   control.append(addKey);
@@ -485,10 +505,34 @@ function renderBitmaps() {
   }));
 }
 
+function renderStrips() {
+  const strips = doc.strips ?? [];
+  $("strips-hint").textContent = strips.length ? "" : "none, the LEDs fill the panel";
+  $("strips").replaceChildren(...strips.map((strip, i) => {
+    const count = h("input", { type: "number", min: 1, value: strip.leds, ariaLabel: `LEDs of strip ${i + 1}` });
+    count.oninput = () => change(() => { strip.leds = Math.round(count.valueAsNumber) || 0; }, strip);
+    const path = h("input", {
+      className: "grow", value: strip.path.map((point) => point.join(",")).join(" "), ariaLabel: `Path of strip ${i + 1}`,
+      title: "Corners as x,y separated by spaces", pattern: String.raw`\s*(\d*\.?\d+,\d*\.?\d+(\s+|$))+`, required: true,
+    });
+    path.oninput = () => {
+      if (!path.checkValidity()) return say("A path looks like: 0,0 15,0 15,7.5");
+      change(() => { strip.path = path.value.trim().split(/\s+/).map((point) => point.split(",").map(Number)); }, path);
+    };
+    const remove = h("button", { textContent: "✕", title: "Remove strip", ariaLabel: `Remove strip ${i + 1}` });
+    remove.onclick = () => {
+      change(() => { doc.strips.splice(i, 1); });
+      renderStrips();
+    };
+    return h("div", { className: "row" }, count, h("label", { textContent: "LEDs along" }), path, remove);
+  }));
+}
+
 function render() {
   selected = null;
   renderLayers();
   renderBitmaps();
+  renderStrips();
   renderParams();
   const current = layer();
   $("layer-name").disabled = $("code").disabled = !current;
@@ -505,6 +549,7 @@ function render() {
 function setPlaying(next) {
   playing = next;
   $("play").textContent = playing ? "Pause" : "Play";
+  stale = true;
 }
 
 function seek(at) {
@@ -529,41 +574,32 @@ function scrub(track) {
 }
 
 function showTime() {
+  stale = true;
   if (document.activeElement !== $("time") || playing) $("time").value = Math.round(time);
-  for (const head of document.querySelectorAll(".head")) head.style.left = `${time / doc.duration_ms * 100}%`;
+  for (const head of document.querySelectorAll(".head")) head.style.transform = `translateX(${time / doc.duration_ms * 100}%)`;
   updateControls.forEach((update) => update());
 }
 
 function draw() {
-  const { width, height, bytes } = film;
-  const canvas = $("leds");
-  const pitch = Math.max(1, Math.min(MAX_PITCH, Math.floor(MAX_CANVAS / Math.max(width, height))));
-  if (canvas.width !== width * pitch || canvas.height !== height * pitch) {
-    canvas.width = width * pitch;
-    canvas.height = height * pitch;
-    canvas.style.width = `min(100cqw, ${width / height * 100}cqh)`;
-  }
-  const size = width * height;
-  const frame = Math.min(Math.floor(time / FRAME_MS), bytes.length / size / 3 - 1);
-  const color = (i) => bytes.subarray((frame * size + i) * 3, (frame * size + i) * 3 + 3);
-  const circle = (i, radius) => {
-    context.beginPath();
-    context.arc((i % width + 0.5) * pitch, (Math.floor(i / width) + 0.5) * pitch, radius, 0, Math.PI * 2);
-  };
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  for (let i = 0; i < size; i++) {
-    context.fillStyle = `rgb(${color(i).join(" ")})`;
-    circle(i, pitch * 0.375);
-    context.fill();
-  }
-  if (led === null || led >= size) return;
-  context.strokeStyle = "white";
-  context.lineWidth = pitch / 20;
-  circle(led, pitch * 0.45);
-  context.stroke();
-  const [r, g, b] = color(led);
-  $("led").textContent = `x ${led % width}, y ${Math.floor(led / width)} | index ${led} | r ${r}, g ${g}, b ${b}`;
+  const params = {};
+  scene.layers.forEach((item, i) => {
+    for (const [title, param] of Object.entries(item.params)) {
+      params[`layer${i}_${title.replaceAll("_", "U")}`] = valueAt(param, at());
+    }
+  });
+  const color = view?.draw({
+    t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led,
+    displayWidth: $("leds").clientWidth * devicePixelRatio,
+  });
+  if (!color) return;
+  const [x, y] = scene.positions?.[led] ?? [led % scene.width, Math.floor(led / scene.width)];
+  const [r, g, b] = color;
+  $("led").textContent =
+    `x ${Number(x.toFixed(2))}, y ${Number(y.toFixed(2))} | index ${led} | r ${r}, g ${g}, b ${b}`;
 }
+
+// The end of the loop is its start, as in player.rs.
+const at = () => Math.floor(time) % doc.duration_ms;
 
 let lastTick = performance.now();
 function tick(now) {
@@ -572,7 +608,10 @@ function tick(now) {
     showTime();
   }
   lastTick = now;
-  if (film) draw();
+  if (scene && stale) {
+    stale = false;
+    draw();
+  }
   requestAnimationFrame(tick);
 }
 
@@ -613,6 +652,13 @@ for (const [id, field] of [["width", "width"], ["height", "height"], ["duration"
     renderParams();
   };
 }
+$("add-strip").onclick = () => {
+  const [right, bottom] = [doc.width - 1, doc.height - 1];
+  const path = right || bottom ? [[0, 0], [right, bottom]] : [[0, 0]];
+  const leds = right || bottom ? Math.floor(Math.hypot(right, bottom)) + 1 : 1;
+  change(() => { doc.strips = [...doc.strips ?? [], { leds, path }]; });
+  renderStrips();
+};
 $("layer-name").oninput = () => {
   change(() => { layer().name = $("layer-name").value; }, "name");
   renderLayers();
@@ -649,12 +695,25 @@ $("forward").onclick = () => seek(Math.floor(time / FRAME_MS + 1) * FRAME_MS);
 $("time").onfocus = () => setPlaying(false);
 $("time").onchange = () => seek($("time").valueAsNumber || 0);
 $("leds").onclick = (event) => {
-  if (!film) return;
-  const cell = (offset, length, count) => clamp(Math.floor(offset / length * count), 0, count - 1);
-  const x = cell(event.offsetX, $("leds").clientWidth, film.width);
-  const y = cell(event.offsetY, $("leds").clientHeight, film.height);
-  led = y * film.width + x;
+  if (!scene) return;
+  const { width, height, positions } = scene;
+  const x = event.offsetX / $("leds").clientWidth * width - 0.5;
+  const y = event.offsetY / $("leds").clientHeight * height - 0.5;
+  if (positions) {
+    const distances = positions.map((position) => Math.hypot(position[0] - x, position[1] - y));
+    led = distances.reduce((best, distance, i) => distance < distances[best] ? i : best, 0);
+  } else {
+    led = clamp(Math.round(y), 0, height - 1) * width + clamp(Math.round(x), 0, width - 1);
+  }
+  stale = true;
 };
+new ResizeObserver(() => { stale = true; }).observe($("leds"));
+$("leds").addEventListener("webglcontextlost", (event) => event.preventDefault());
+$("leds").addEventListener("webglcontextrestored", () => {
+  view = createView($("leds"));
+  if (scene) view.show(scene);
+  stale = true;
+});
 scrub($("ruler"));
 document.onkeydown = (event) => {
   if (event.key !== " " || event.target !== document.body) return;
@@ -667,11 +726,16 @@ function showText(title, text) {
   $("text").textContent = text;
   $("text-dialog").showModal();
 }
-$("rust").onclick = async () => {
-  const response = await api(`/${name}/rust`);
-  const text = await response.text();
-  if (response.ok) showText("Standalone no_std module, needs the rgb and libm crates.", text);
-  else say(text);
+$("export").onchange = async () => {
+  const [target, format] = [name, $("export").value];
+  $("export").value = "";
+  if (changes !== savedChanges) return say("Wait until the last change is saved, then export again.");
+  if (format === "rust") {
+    const response = await api(`/${target}/rust`);
+    const text = await response.text();
+    if (response.ok) showText("Standalone no_std module, needs the rgb and libm crates.", text);
+    else say(text);
+  }
 };
 $("connect").onclick = () => showText(
   "Run this once in your project, then ask your agent to change or review an animation:",
@@ -681,6 +745,7 @@ $("copy").onclick = () => navigator.clipboard.writeText($("text").textContent);
 
 poll();
 requestAnimationFrame(tick);
+if (!view) say("The preview needs WebGL 2, which this browser does not offer.");
 </script>
 </body>
 </html>

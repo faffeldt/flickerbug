@@ -8,7 +8,7 @@ use crate::{
 };
 
 pub fn to_rust(name: &str, animation: &Animation) -> Result<String, String> {
-    Player::new(animation)?;
+    let layout = Player::new(animation)?.layout;
 
     let mut tracks = String::new();
     let mut layers = String::new();
@@ -64,6 +64,22 @@ pub fn to_rust(name: &str, animation: &Animation) -> Result<String, String> {
         duration_ms,
         ..
     } = animation;
+    let leds = layout.leds;
+    let (order, positions, position) = match &layout.positions {
+        None => (
+            "row by row from the top left",
+            String::new(),
+            "[(i % WIDTH) as f32, (i / WIDTH) as f32]",
+        ),
+        Some(positions) => {
+            let mut table = "\nstatic POSITIONS: [[f32; 2]; LEDS] = [\n".to_string();
+            for position in positions {
+                writeln!(table, "    {position:?},").unwrap();
+            }
+            table.push_str("];\n");
+            ("in the order of the strips", table, "POSITIONS[i]")
+        }
+    };
     let runtime = include_str!("runtime.rs");
     Ok(format!(
         "\
@@ -75,9 +91,10 @@ use runtime::*;
 
 pub const WIDTH: usize = {width};
 pub const HEIGHT: usize = {height};
+pub const LEDS: usize = {leds};
 pub const DURATION_MS: u32 = {duration_ms};
-
-/// Draws the looping animation at `t_ms` into `leds`, row by row from the top left.
+{positions}
+/// Draws the looping animation at `t_ms` into `leds`, {order}.
 #[allow(unused, clippy::all)]
 pub fn render(t_ms: u32, leds: &mut [RGB8]) {{
     let t_ms = (t_ms % DURATION_MS) as f32;
@@ -86,9 +103,10 @@ pub fn render(t_ms: u32, leds: &mut [RGB8]) {{
     let width = WIDTH as f32;
     let height = HEIGHT as f32;
 {tracks}
-    for (i, led) in leds.iter_mut().enumerate().take(WIDTH * HEIGHT) {{
-        let x = (i % WIDTH) as f32;
-        let y = (i / WIDTH) as f32;
+    for (i, led) in leds.iter_mut().enumerate().take(LEDS) {{
+        let [x, y] = {position};
+        let index = i as f32;
+        let leds = LEDS as f32;
         let below = rgb(0.0, 0.0, 0.0);
 {layers}        *led = below.to_rgb8();
     }}
