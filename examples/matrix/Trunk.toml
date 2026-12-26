@@ -1,5 +1,0 @@
-[build]
-example = "preview"
-
-[watch]
-watch = ["src", "examples", "index.html", "../../src"]
