@@ -2,6 +2,7 @@
 
 pub mod animation;
 pub mod export;
+pub mod firmware;
 mod formula;
 mod glsl;
 mod image;

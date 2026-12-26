@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     animation::Animation,
-    export,
+    export, firmware,
     glsl::{self, Shader},
     mcp::Mcp,
     player::Player,
@@ -100,6 +100,7 @@ pub fn router(store: Arc<Store>) -> Router {
         .route("/api/animations/{name}", get(open).put(save))
         .route("/api/animations/{name}/video/{format}", get(video))
         .route("/api/animations/{name}/rust", get(rust))
+        .route("/api/animations/{name}/firmware", get(firmware))
         .with_state(store)
         .route_service("/mcp", mcp)
         .layer(middleware::from_fn(only_local))
@@ -169,6 +170,23 @@ async fn video(
         (header::CONTENT_DISPOSITION, file),
     ];
     Ok((headers, bytes).into_response())
+}
+
+async fn firmware(
+    State(store): State<Arc<Store>>,
+    Path(name): Path<String>,
+) -> Result<Response, Error> {
+    let animation = store.read(&name)?.animation()?;
+    let file = format!("attachment; filename=\"{name}.bin\"");
+    let image = tokio::task::spawn_blocking(move || firmware::build(&name, &animation))
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))?
+        .map_err(Error::Invalid)?;
+    let headers = [
+        (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+        (header::CONTENT_DISPOSITION, file),
+    ];
+    Ok((headers, image).into_response())
 }
 
 async fn rust(State(store): State<Arc<Store>>, Path(name): Path<String>) -> Result<String, Error> {
