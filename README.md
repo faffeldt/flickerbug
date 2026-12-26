@@ -1,82 +1,58 @@
 # flickerbug
 
-See Rust LED effects live in the browser, no microcontroller needed.
+An editor for LED matrix animations that you and your coding agent use together.
 
-flickerbug is a dev tool for projects that contain LED effects.
-It calls your render function on every browser frame and draws the resulting RGB buffer on a canvas.
-Your effects never depend on it, so they can stay `no_std` and go into real firmware unchanged.
+You adjust layers, params and keyframes in the browser.
+Your local agent does the same over MCP and can render the animation to look at its own work.
+The result exports as plain `no_std` Rust.
 
-## Try the example
-
-[`examples/matrix`](examples/matrix) is a standalone project that uses flickerbug from this checkout:
+## Start
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo install trunk --locked
-cd examples/matrix
-trunk serve
+cargo run
 ```
 
-Open <http://localhost:8080>.
-Saving a file rebuilds and reloads the tab.
+Open <http://localhost:4242>.
+Animations are TOML files in `animations`.
+Use `cargo run -- path/to/animations 5000` for another directory and port.
 
-## Debug an effect
+## Connect an agent
 
-- Pause, then step forward or back by the given number of milliseconds.
-- Type a time to jump to it.
-- Click an LED to see its position, buffer index and current colour.
-  The values keep updating while the effect plays.
-- A panic in an effect is shown below the controls and in the browser console.
+While flickerbug is running:
 
-Stepping back and jumping call the effect with the new time, they do not restore the buffer.
-An effect that builds on its previous frame can therefore look different than it did when playing.
+```sh
+claude mcp add --transport http flickerbug http://localhost:4242/mcp
+```
 
-## Use it in your own project
+Any other agent that supports MCP over HTTP can use the same address.
 
-Your effects live in a library crate.
-Add these pieces next to it:
+| Tool | Purpose |
+| --- | --- |
+| `list_animations` | List all animations |
+| `read_animation` | Get a file and its revision |
+| `write_animation` | Create or replace a file, refused if it is invalid or changed in the meantime |
+| `render_animation` | See any part of the loop as one image of labelled frames |
+| `export_rust` | Get the Rust module |
 
-1. flickerbug as a dev-dependency in `Cargo.toml`:
+Changes by the agent show up in the open editor at once, and Undo also reverts them.
 
-   ```toml
-   [dev-dependencies]
-   flickerbug = { git = "https://github.com/faffeldt/flickerbug" }
-   ```
+## How an animation works
 
-2. `examples/preview.rs`, which connects an effect to flickerbug:
+Each layer has a formula that runs once per LED and returns its colour.
+The formula sees the layers before it as `below`, so it decides itself how to blend.
+Params are the values you adjust by hand: numbers or colours, constant or keyframed.
+The format, variables and functions are described in [`src/guide.md`](src/guide.md), which agents get automatically.
 
-   ```rust
-   fn main() {
-       flickerbug::run(16, 16, |t_ms, leds| my_effects::render(t_ms, leds));
-   }
-   ```
+Formulas are a small subset of Rust.
+The export contains them unchanged, next to the same maths code that the editor runs.
 
-   `t_ms` is the elapsed time in milliseconds.
-   `leds` is a `&mut [RGB8]` from the [`rgb`](https://crates.io/crates/rgb) crate, stored row by row from the top left.
-   It keeps its content between frames.
+## Use the export
 
-3. `Trunk.toml`:
+Save the output of Export Rust as a module and add the crates `rgb` and `libm`:
 
-   ```toml
-   [build]
-   example = "preview"
+```rust
+ring::render(t_ms, &mut leds);
+```
 
-   [watch]
-   watch = ["src", "examples", "index.html"]
-   ```
-
-4. `index.html`:
-
-   ```html
-   <!doctype html>
-   <html lang="en">
-     <head>
-       <meta charset="utf-8" />
-       <title>my effects</title>
-       <link data-trunk rel="rust" />
-     </head>
-     <body></body>
-   </html>
-   ```
-
-Then run `trunk serve` in your project.
+`leds` is a `[RGB8]` slice, stored row by row from the top left.
+Wiring order, brightness and gamma correction are up to the firmware.

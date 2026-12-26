@@ -1,0 +1,36 @@
+width = 16
+height = 16
+duration_ms = 4000
+
+[[layers]]
+name = "flames"
+code = '''
+// Two copies of the noise fade into each other, so the loop has no jump.
+let rise = y * 0.35 + t * speed;
+let now = noise(x * 0.4, rise, t);
+let previous = noise(x * 0.4, rise - 4.0 * speed, t - 4.0);
+let looped = lerp(now, previous, progress);
+let heat = (y + 1.0) / height * height_scale - (1.0 - looped) * 0.9;
+let hot = clamp(heat, 0.0, 1.0);
+if hot > 0.6 {
+    mix(flame, core, (hot - 0.6) / 0.4)
+} else {
+    flame * (hot / 0.6)
+}
+'''
+
+[layers.params.core]
+keys = [{ at_ms = 0, value = "#ffe080" }]
+
+[layers.params.flame]
+keys = [{ at_ms = 0, value = "#ff3800" }]
+
+[layers.params.height_scale]
+min = 0.5
+max = 2.5
+keys = [{ at_ms = 0, value = 1.5 }]
+
+[layers.params.speed]
+min = 0.0
+max = 6.0
+keys = [{ at_ms = 0, value = 3.0 }]
