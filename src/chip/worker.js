@@ -19,7 +19,7 @@ let wanted = {};
 /// When the chip would have been started if it always ran in real time.
 let origin = 0;
 let shownFrames = 0;
-/// The last status and the state of the chip at that time.
+/// The state of the chip at a frame, from which the next status is measured.
 let status = null;
 
 onmessage = ({ data }) => {
@@ -51,7 +51,6 @@ function follow({ image, leds, at, playing: isPlaying }) {
   playing = isPlaying;
   status = null;
   origin = performance.now() - chip.now / TICKS_PER_MS;
-  status = measure();
   report();
 }
 
@@ -61,15 +60,25 @@ function step() {
   const target = (start - origin) * TICKS_PER_MS;
   while (chip.now < target && performance.now() - start < LONGEST_STEP_MS) {
     chip.run(Math.min(target, chip.now + TICKS_PER_MS));
-    if (chip.strip.frames !== status.frames) status.lastFrame = chip.now;
   }
   report();
   timer = setTimeout(work, PAUSE_MS);
 }
 
+/// Measures from frame to frame, because some animations need longer than a second for one.
 function measure() {
   const { now, slept, strip: { frames } } = chip;
-  return { at: performance.now(), now, slept, frames, firstFrame: status?.lastFrame ?? now, lastFrame: now };
+  const next = { at: performance.now(), now, slept, frames };
+  const before = status;
+  if (before && next.at - before.at < STATUS_MS) return undefined;
+  status = next;
+  if (!before) return undefined;
+  const ranMs = (now - before.now) / TICKS_PER_MS;
+  return {
+    fps: (frames - before.frames) / ranMs * 1000,
+    load: 1 - (slept - before.slept) / (now - before.now),
+    speed: ranMs / (next.at - before.at),
+  };
 }
 
 function report() {
@@ -77,16 +86,7 @@ function report() {
   if (chip.strip.frames !== shownFrames) {
     shownFrames = chip.strip.frames;
     message.colors = chip.strip.colors.slice();
-  }
-  const elapsed = performance.now() - status.at;
-  if (elapsed >= STATUS_MS && chip.strip.frames > status.frames) {
-    const ran = chip.now - status.now;
-    message.status = {
-      fps: (chip.strip.frames - status.frames) / (status.lastFrame - status.firstFrame) * TICKS_PER_MS * 1000,
-      load: 1 - (chip.slept - status.slept) / ran,
-      speed: ran / TICKS_PER_MS / elapsed,
-    };
-    status = measure();
+    if (playing) message.status = measure();
   }
   postMessage(message, message.colors ? [message.colors.buffer] : []);
 }

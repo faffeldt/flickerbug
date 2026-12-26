@@ -227,13 +227,13 @@ async function refreshNames() {
 
 async function open(next) {
   name = next;
-  doc = revision = scene = led = chipColors = null;
-  chip?.postMessage({ playing: false });
+  doc = revision = scene = led = null;
   layerIndex = time = changes = savedChanges = 0;
   undo = [];
   location.hash = name;
   $("names").value = name;
   say("");
+  if (chip) useChip(true); // A new one, because the old one still runs the other animation.
   await pull();
 }
 
