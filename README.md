@@ -4,7 +4,7 @@ An editor for LED panel and strip animations that you and your coding agent use 
 
 You adjust layers, params and keyframes in the browser.
 Your local agent does the same over MCP and can render the animation to look at its own work.
-The result exports as plain `no_std` Rust.
+The result exports as plain `no_std` Rust, MP4, WebM or GIF.
 
 ## Start
 
@@ -59,6 +59,16 @@ path = [[0.0, 0.0], [15.0, 0.0], [15.0, 7.5]]
 
 Up to 1,048,576 LEDs are possible, for example 1024 × 1024.
 The browser needs WebGL 2 and draws them on the GPU.
+
+## Export a video
+
+Pick MP4, WebM or GIF under Export, or get the file directly:
+
+```sh
+curl -OJ http://localhost:4242/api/animations/ring/video/mp4
+```
+
+It contains the whole loop at 50 frames per second and needs `ffmpeg` on the computer that runs flickerbug.
 
 ## Use the Rust export
 
