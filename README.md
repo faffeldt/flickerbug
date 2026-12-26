@@ -20,6 +20,17 @@ trunk serve
 Open <http://localhost:8080>.
 Saving a file rebuilds and reloads the tab.
 
+## Debug an effect
+
+- Pause, then step forward or back by the given number of milliseconds.
+- Type a time to jump to it.
+- Click an LED to see its position, buffer index and current colour.
+  The values keep updating while the effect plays.
+- A panic in an effect is shown below the controls and in the browser console.
+
+Stepping back and jumping call the effect with the new time, they do not restore the buffer.
+An effect that builds on its previous frame can therefore look different than it did when playing.
+
 ## Use it in your own project
 
 Your effects live in a library crate.
@@ -69,4 +80,3 @@ Add these pieces next to it:
    ```
 
 Then run `trunk serve` in your project.
-Panics in an effect show up in the browser console.
