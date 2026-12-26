@@ -1,5 +1,7 @@
 //! Turns an animation into LED colours.
 
+use std::thread;
+
 use rgb::RGB8;
 
 use crate::{
@@ -9,7 +11,7 @@ use crate::{
 };
 
 pub const FRAME_MS: u32 = 20;
-const MAX_LEDS: usize = 1024;
+const MAX_LEDS: usize = 4096;
 const MAX_DURATION_MS: u32 = 60_000;
 
 const VARIABLES: [(&str, Type); 7] = [
@@ -134,11 +136,26 @@ impl Player {
 
     /// The whole loop as RGB bytes, one frame every `FRAME_MS`.
     pub fn loop_bytes(&self) -> Vec<u8> {
-        (0..self.duration_ms)
-            .step_by(FRAME_MS as usize)
-            .flat_map(|t_ms| self.frame(t_ms))
-            .flat_map(|led| [led.r, led.g, led.b])
-            .collect()
+        let times: Vec<u32> = (0..self.duration_ms).step_by(FRAME_MS as usize).collect();
+        let threads = thread::available_parallelism().map_or(1, usize::from);
+        thread::scope(|scope| {
+            let parts: Vec<_> = times
+                .chunks(times.len().div_ceil(threads))
+                .map(|times| {
+                    scope.spawn(|| {
+                        times
+                            .iter()
+                            .flat_map(|&t_ms| self.frame(t_ms))
+                            .flat_map(|led| [led.r, led.g, led.b])
+                            .collect::<Vec<u8>>()
+                    })
+                })
+                .collect();
+            parts
+                .into_iter()
+                .flat_map(|part| part.join().expect("drawing a valid animation cannot fail"))
+                .collect()
+        })
     }
 }
 

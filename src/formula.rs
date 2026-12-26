@@ -90,7 +90,7 @@ enum Node {
     Slot(usize),
     Negate(Box<Node>),
     Not(Box<Node>),
-    Binary(BinOp, Box<(Node, Node)>),
+    Binary(Operator, Box<(Node, Node)>),
     If(Box<(Node, Node, Node)>),
     Call(&'static Function, Vec<Node>),
     Bitmap(usize, Box<(Node, Node)>),
@@ -285,8 +285,8 @@ impl Compiler<'_> {
             Expr::Binary(binary) => {
                 let (left, left_type) = self.expr(&binary.left)?;
                 let (right, right_type) = self.expr(&binary.right)?;
-                match binary_type(&binary.op, left_type, right_type) {
-                    Some(kind) => Ok((Node::Binary(binary.op, Box::new((left, right))), kind)),
+                match operator(&binary.op, left_type, right_type) {
+                    Some((kind, op)) => Ok((Node::Binary(op, Box::new((left, right))), kind)),
                     None => error(format!(
                         "this operator does not work on a {left_type:?} and a {right_type:?}"
                     )),
@@ -351,22 +351,38 @@ impl Compiler<'_> {
     }
 }
 
-fn binary_type(op: &BinOp, left: Type, right: Type) -> Option<Type> {
+type Operator = fn(Value, Value) -> Value;
+
+fn operator(op: &BinOp, left: Type, right: Type) -> Option<(Type, Operator)> {
+    macro_rules! operator {
+        ($left:ident, $right:ident -> $returns:ident, $compute:expr) => {
+            Some((Type::$returns, |left, right| match (left, right) {
+                (Value::$left(left), Value::$right(right)) => {
+                    Value::$returns($compute(left, right))
+                }
+                _ => unreachable!("operands are type checked"),
+            }))
+        };
+    }
     use Type::{Bool, Color, Number};
     match (op, left, right) {
-        (
-            BinOp::Add(_) | BinOp::Sub(_) | BinOp::Mul(_) | BinOp::Div(_) | BinOp::Rem(_),
-            Number,
-            Number,
-        ) => Some(Number),
-        (BinOp::Add(_) | BinOp::Sub(_), Color, Color) => Some(Color),
-        (BinOp::Mul(_), Color, Number) | (BinOp::Mul(_), Number, Color) => Some(Color),
-        (
-            BinOp::Lt(_) | BinOp::Le(_) | BinOp::Gt(_) | BinOp::Ge(_) | BinOp::Eq(_) | BinOp::Ne(_),
-            Number,
-            Number,
-        ) => Some(Bool),
-        (BinOp::And(_) | BinOp::Or(_), Bool, Bool) => Some(Bool),
+        (BinOp::Add(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a + b),
+        (BinOp::Sub(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a - b),
+        (BinOp::Mul(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a * b),
+        (BinOp::Div(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a / b),
+        (BinOp::Rem(_), Number, Number) => operator!(Number, Number -> Number, |a, b| a % b),
+        (BinOp::Add(_), Color, Color) => operator!(Color, Color -> Color, |a, b| a + b),
+        (BinOp::Sub(_), Color, Color) => operator!(Color, Color -> Color, |a, b| a - b),
+        (BinOp::Mul(_), Color, Number) => operator!(Color, Number -> Color, |a, b| a * b),
+        (BinOp::Mul(_), Number, Color) => operator!(Number, Color -> Color, |a, b| a * b),
+        (BinOp::Lt(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a < b),
+        (BinOp::Le(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a <= b),
+        (BinOp::Gt(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a > b),
+        (BinOp::Ge(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a >= b),
+        (BinOp::Eq(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a == b),
+        (BinOp::Ne(_), Number, Number) => operator!(Number, Number -> Bool, |a, b| a != b),
+        (BinOp::And(_), Bool, Bool) => operator!(Bool, Bool -> Bool, |a, b| a && b),
+        (BinOp::Or(_), Bool, Bool) => operator!(Bool, Bool -> Bool, |a, b| a || b),
         _ => None,
     }
 }
@@ -384,7 +400,7 @@ impl Node {
             Node::Binary(op, operands) => {
                 let left = operands.0.eval(memory, bitmaps);
                 let right = operands.1.eval(memory, bitmaps);
-                binary(op, left, right)
+                op(left, right)
             }
             Node::If(parts) => {
                 let (condition, then, otherwise) = &**parts;
@@ -422,32 +438,6 @@ impl Node {
 
     fn eval_bool(&self, memory: &mut Vec<Value>, bitmaps: &[Vec<String>]) -> bool {
         matches!(self.eval(memory, bitmaps), Value::Bool(true))
-    }
-}
-
-fn binary(op: &BinOp, left: Value, right: Value) -> Value {
-    use Value::{Bool, Color, Number};
-    match (left, right) {
-        (Number(a), Number(b)) => match op {
-            BinOp::Add(_) => Number(a + b),
-            BinOp::Sub(_) => Number(a - b),
-            BinOp::Mul(_) => Number(a * b),
-            BinOp::Div(_) => Number(a / b),
-            BinOp::Rem(_) => Number(a % b),
-            BinOp::Lt(_) => Bool(a < b),
-            BinOp::Le(_) => Bool(a <= b),
-            BinOp::Gt(_) => Bool(a > b),
-            BinOp::Ge(_) => Bool(a >= b),
-            BinOp::Eq(_) => Bool(a == b),
-            BinOp::Ne(_) => Bool(a != b),
-            _ => unreachable!("operators are type checked"),
-        },
-        (Color(a), Color(b)) if matches!(op, BinOp::Add(_)) => Color(a + b),
-        (Color(a), Color(b)) => Color(a - b),
-        (Color(color), Number(factor)) | (Number(factor), Color(color)) => Color(color * factor),
-        (Bool(a), Bool(b)) if matches!(op, BinOp::And(_)) => Bool(a && b),
-        (Bool(a), Bool(b)) => Bool(a || b),
-        _ => unreachable!("operands are type checked"),
     }
 }
 
