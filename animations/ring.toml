@@ -3,15 +3,29 @@ height = 16
 duration_ms = 2400
 code = '''
 // Layer: backdrop
-let drift = noise(x * 0.25, y * 0.25, sin(progress * 6.2832) + 1.0);
-let backdrop = backdrop_color * drift * drift;
+// `swing` is sin(progress * 6.2832) as a polynomial. With that, and with an `abs` around a value that is never
+// negative anyway, the compiler can compute the part of the noise that depends on time once per frame.
+let turn = progress - 0.5;
+let square = turn * turn;
+let swing = turn * (square - 0.25) * (25.12 - square * (63.95 - square * 56.17));
+let cloud = noise(x * 0.25, y * 0.25, abs(swing + 1.0));
+let backdrop = backdrop_color * (cloud * cloud);
 
 // Layer: ring
-let distance = hypot(x - 7.5, y - 7.5);
-let glow = 1.0 - smoothstep(0.0, thickness, abs(distance - radius));
-let ring = ring_color * glow * (1.0 - progress);
+// Squared distances tell which LEDs it touches, only those need the root.
+let inner = max(radius - thickness, 0.0);
+let outer = radius + thickness;
+let from_center_x = x - 7.5;
+let from_center_y = y - 7.5;
+let distance_squared = from_center_x * from_center_x + from_center_y * from_center_y;
 
-backdrop + ring
+if distance_squared > inner * inner && distance_squared < outer * outer {
+    let off = abs(sqrt(distance_squared) - radius) * (1.0 / thickness);
+    let glow = 1.0 - off * off * (3.0 - (off + off));
+    backdrop + ring_color * (1.0 - progress) * glow
+} else {
+    backdrop
+}
 '''
 
 [params.backdrop_color]

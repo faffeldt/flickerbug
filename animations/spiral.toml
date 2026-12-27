@@ -4,18 +4,57 @@ duration_ms = 6000
 code = '''
 // Layer: galaxy
 // Arms by direction, so they only look connected in the arranged view.
-let turn = atan2(y - 20.0, x - 20.0) / 6.2832;
-let away = hypot(x - 20.0, y - 20.0) / 20.0;
-let arm = 0.5 + 0.5 * cos((turn * floor(arms) + away * twist - progress * 2.0) * 6.2832);
-let galaxy = hsv(hue + away * 0.4, 1.0, brightness * arm * arm);
+// Polynomials stand in for atan2 (in turns), hypot and cos, which are too slow to run for every LED.
+let right = x - 20.0;
+let down = y - 20.0;
+let steep = abs(down) > abs(right);
+let long = if steep { abs(down) } else { abs(right) };
+let short = if steep { abs(right) } else { abs(down) };
+let slope = if long > 0.0 { short / long } else { 0.0 };
+let bend = slope * slope;
+let eighth = slope * (0.158416 - bend * (0.045946 - bend * 0.012627));
+let quarter = if steep { 0.25 - eighth } else { eighth };
+let half = if right < 0.0 { 0.5 - quarter } else { quarter };
+let turn = if down < 0.0 { 0.0 - half } else { half };
+let away = long * (0.05 + bend * (0.0248863 - bend * (0.00543985 - bend * 0.0012692)));
+
+// The arm is brightest half way between two gaps.
+let from_gap = fract(turn * floor(arms) + away * twist - progress * 2.0) - 0.5;
+let square = from_gap * from_gap;
+let arm = square * (9.801767 - square * (30.766878 - square * 30.291641));
+let light = brightness * arm * arm;
+
+// Same as hsv(hue + away * 0.4, 1.0, light). Between two pure colours only one channel fades.
+let galaxy = if light > 0.002 {
+    let sector = fract(hue + away * 0.4) * 6.0;
+    if sector < 3.0 {
+        if sector < 1.0 {
+            rgb(light, light * sector, 0.0)
+        } else if sector < 2.0 {
+            rgb(light * (2.0 - sector), light, 0.0)
+        } else {
+            rgb(0.0, light, light * (sector - 2.0))
+        }
+    } else if sector < 4.0 {
+        rgb(0.0, light * (4.0 - sector), light)
+    } else if sector < 5.0 {
+        rgb(light * (sector - 4.0), 0.0, light)
+    } else {
+        rgb(light, 0.0, light * (6.0 - sector))
+    }
+} else {
+    rgb(0.0, 0.0, 0.0)
+};
 
 // Layer: comet
 // Along the wire from the centre to the end, dark before the loop starts again.
 let behind = progress * (leds + comet_tail) - index;
-let glow = if behind >= 0.0 { clamp(1.0 - behind / comet_tail, 0.0, 1.0) } else { 0.0 };
-let comet = comet_color * glow * glow;
-
-galaxy + comet
+if behind >= 0.0 && behind < comet_tail {
+    let glow = 1.0 - behind * (1.0 / comet_tail);
+    galaxy + comet_color * (glow * glow)
+} else {
+    galaxy
+}
 '''
 
 [[strips]]

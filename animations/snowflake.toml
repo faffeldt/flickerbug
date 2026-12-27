@@ -3,16 +3,32 @@ height = 64
 duration_ms = 8000
 code = '''
 // Layer: ice
-let away = hypot(x - width * 0.5 + 0.5, y - height * 0.5 + 0.5) / width * 2.0;
-let wave = 0.5 + 0.5 * sin((away * rings - progress * 3.0) * 6.2832);
+let across = x - (width * 0.5 - 0.5);
+let down = y - (height * 0.5 - 0.5);
+let ring = sqrt(across * across + down * down) * (2.0 / width * rings) - (progress * 3.0 + 0.25);
+// Distance to the nearest crest. The polynomial is cos(PI * off_crest), close enough for 8 bits.
+let off_crest = ring - floor(ring + 0.5);
+let bend = off_crest * off_crest;
+let crest = 1.0 - bend * (4.93 - 3.87 * bend);
+let wave = crest * crest;
 let ice = mix(deep, bright, wave * wave);
 
 // Layer: sparks
 // Six sparks, one per corner of the star, that all follow the outline.
-let behind = fract(progress - index / leds * 6.0);
-let sparks = spark_color * pow(1.0 - behind, spark_sharpness);
-
-ice + sparks
+let behind = fract(progress - index * (6.0 / leds));
+// Further back than this a spark is too dark to see.
+let reach = 1.0 - exp(-6.3 / spark_sharpness);
+if behind < reach {
+    // pow(1.0 - behind, spark_sharpness) as a square times an eighth power, whose root is a short series.
+    let rest = (spark_sharpness - 2.0) / 8.0;
+    let ahead = 1.0 - behind;
+    let root = 1.0 - behind * (rest - rest * (rest - 1.0) * 0.5 * behind);
+    let root2 = root * root;
+    let root4 = root2 * root2;
+    ice + spark_color * (ahead * ahead * (root4 * root4))
+} else {
+    ice
+}
 '''
 
 [[strips]]

@@ -2,17 +2,96 @@ width = 16
 height = 16
 duration_ms = 4000
 code = '''
-// Two copies of the noise fade into each other, so the loop has no jump.
-let rise = y * 0.35 + t * speed;
-let now = noise(x * 0.4, rise, t);
-let previous = noise(x * 0.4, rise - 4.0 * speed, t - 4.0);
-let looped = lerp(now, previous, progress);
-let heat = (y + 1.0) / height * height_scale - (1.0 - looped) * 0.9;
-let hot = clamp(heat, 0.0, 1.0);
-if hot > 0.6 {
-    mix(flame, core, (hot - 0.6) / 0.4)
+// This is written for the chip: the same picture as two calls of `noise`, but with less work per LED.
+// Two copies of the noise, 4 seconds apart, fade into each other, so the loop has no jump.
+// `main` is the stronger one. Where it already decides the colour, the other one is skipped.
+let late = progress > 0.5;
+let main_age = if late { 4.0 } else { 0.0 };
+let other_age = 4.0 - main_age;
+let main_weight = 0.9 * if late { progress } else { 1.0 - progress };
+let other_weight = 0.9 - main_weight;
+
+// Each copy blends random values at the 8 corners around the LED: left and right, top and bottom, from and to.
+let second = floor(t);
+let passed = smoothstep(0.0, 1.0, t - second);
+let main_to = main_weight * passed;
+let main_from = main_weight - main_to;
+let other_to = other_weight * passed;
+let other_from = other_weight - other_to;
+let left = floor(x * 0.4);
+let right = left + 1.0;
+let across = x * 0.4 - left;
+let blend_across = across * across * (3.0 - (across + across));
+
+// Layer: heat from below, with the main noise
+let gain = height_scale / height;
+let main = y * gain + (gain - 0.9) + {
+    let row = y * 0.35 + (t - main_age) * speed;
+    let top = floor(row);
+    let bottom = top + 1.0;
+    let down = row - top;
+    let blend_down = down * down * (3.0 - (down + down));
+    let from = second - main_age;
+    let to = from + 1.0;
+    let left_side = lerp(
+        random(left, top, from) * main_from + random(left, top, to) * main_to,
+        random(left, bottom, from) * main_from + random(left, bottom, to) * main_to,
+        blend_down,
+    );
+    // Every fifth column lies exactly on the corners and needs no right side.
+    if across > 0.0 {
+        let right_side = lerp(
+            random(right, top, from) * main_from + random(right, top, to) * main_to,
+            random(right, bottom, from) * main_from + random(right, bottom, to) * main_to,
+            blend_down,
+        );
+        lerp(left_side, right_side, blend_across)
+    } else {
+        left_side
+    }
+};
+
+if main >= 1.0 {
+    core
+} else if main <= -other_weight {
+    rgb(0.0, 0.0, 0.0)
 } else {
-    flame * (hot / 0.6)
+    // Layer: the other noise
+    let heat = main + {
+        let row = y * 0.35 + (t - other_age) * speed;
+        let top = floor(row);
+        let bottom = top + 1.0;
+        let down = row - top;
+        let blend_down = down * down * (3.0 - (down + down));
+        let from = second - other_age;
+        let to = from + 1.0;
+        let left_side = lerp(
+            random(left, top, from) * other_from + random(left, top, to) * other_to,
+            random(left, bottom, from) * other_from + random(left, bottom, to) * other_to,
+            blend_down,
+        );
+        if across > 0.0 {
+            let right_side = lerp(
+                random(right, top, from) * other_from + random(right, top, to) * other_to,
+                random(right, bottom, from) * other_from + random(right, bottom, to) * other_to,
+                blend_down,
+            );
+            lerp(left_side, right_side, blend_across)
+        } else {
+            left_side
+        }
+    };
+
+    // Layer: colour of the heat
+    if heat >= 1.0 {
+        core
+    } else if heat > 0.6 {
+        mix(flame, core, heat * (1.0 / 0.4) - 1.5)
+    } else if heat > 0.0 {
+        flame * (heat * (1.0 / 0.6))
+    } else {
+        rgb(0.0, 0.0, 0.0)
+    }
 }
 '''
 
