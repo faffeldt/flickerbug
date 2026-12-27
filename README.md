@@ -38,6 +38,8 @@ Any other agent that supports MCP over HTTP can use the same address.
 
 Changes by the agent show up in the open editor at once, and Undo also reverts them.
 
+The editor has three parts: the animation, its preview and the device it runs on.
+
 ## How an animation works
 
 A formula runs once per LED and returns its colour.
@@ -51,7 +53,7 @@ The export contains them unchanged, next to the same maths code that the editor 
 ## Panels and strips
 
 `width` and `height` alone describe a full panel, or a straight strip with a height of 1.
-For any other shape, add strips: each one spreads its LEDs evenly along a line with corners.
+For any other shape, pick Strips under Device: each one spreads its LEDs evenly along a line with corners.
 
 ```toml
 [[strips]]
@@ -67,7 +69,7 @@ The browser needs WebGL 2 and draws them on the GPU.
 
 ## Run on an emulated ESP32-C3
 
-Pick "emulated ESP32-C3" next to the time to see what a real chip would make of the animation.
+Pick "Emulated ESP32-C3" in the preview to see what a real chip would make of the animation.
 flickerbug then compiles the Rust export to firmware, and the browser runs its machine code instruction by instruction.
 The LEDs show what arrives at the data line, so frame rate and colours are those of the firmware.
 This needs the compiler for the chip once:
