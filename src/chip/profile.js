@@ -109,6 +109,7 @@ export function profile({ image, leds, durationMs, places }) {
   const chip = new Chip(image, leds, listener);
   const total = { frames: 0, ticks: 0, slept: 0, cycles: 0, softFloat: 0, firmware: 0, unknown: 0 };
   const lines = new Map();
+  let slowest = { busyCycles: 0, atMs: 0 };
 
   const placeAt = (address) => {
     let [low, high] = [0, places.length];
@@ -137,16 +138,20 @@ export function profile({ image, leds, durationMs, places }) {
     chip.start(Math.floor(i * GOLDEN % 1 * durationMs));
     chip.runToFrame(); // From here on it draws one frame while it sends the one before.
     listener.clear();
-    const { now, slept } = chip;
+    const { now, slept, uptimeMs } = chip;
     chip.runToFrame();
     total.frames += 1;
     total.ticks += chip.now - now;
     total.slept += chip.slept - slept;
+    const busyCycles = (chip.now - now - (chip.slept - slept)) / CYCLE_TICKS;
+    if (busyCycles > slowest.busyCycles) slowest = { busyCycles, atMs: uptimeMs % durationMs };
     listener.sum(placeAt, add);
   }
 
   const perFrame = (value) => value / total.frames;
   return {
+    frames: total.frames,
+    slowest,
     frameMs: perFrame(total.ticks) / TICKS_PER_MS,
     busyCycles: perFrame(total.ticks - total.slept) / CYCLE_TICKS,
     cycles: perFrame(total.cycles),

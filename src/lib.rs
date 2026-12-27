@@ -1,6 +1,7 @@
 //! An LED animation editor that people use in the browser and agents use over MCP.
 
 pub mod animation;
+pub mod chip;
 pub mod export;
 pub mod firmware;
 mod formula;

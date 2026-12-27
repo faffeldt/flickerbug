@@ -17,8 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     animation::Animation,
-    export,
+    chip, export,
     firmware::{self, Profiled},
+    formula::{COSTS, Cost, FUNCTIONS},
     glsl::{self, Shader},
     mcp::Mcp,
     player::Player,
@@ -90,7 +91,7 @@ pub fn router(store: Arc<Store>) -> Router {
                 include_str!("view.js"),
             )),
         )
-        .route("/chip/{file}", get(chip))
+        .route("/chip/{file}", get(chip_file))
         .route(
             "/favicon.svg",
             get((
@@ -98,6 +99,7 @@ pub fn router(store: Arc<Store>) -> Router {
                 include_str!("favicon.svg"),
             )),
         )
+        .route("/api/costs", get(costs))
         .route("/api/animations", get(list))
         .route("/api/animations/{name}", get(open).put(save))
         .route("/api/animations/{name}/video/{format}", get(video))
@@ -127,21 +129,20 @@ async fn only_local(headers: HeaderMap, request: Request, next: Next) -> Respons
 }
 
 /// The emulator, which runs in the browser.
-async fn chip(Path(file): Path<String>) -> Response {
-    let source = match file.as_str() {
-        "chip.js" => include_str!("chip/chip.js"),
-        "clock.js" => include_str!("chip/clock.js"),
-        "profile.js" => include_str!("chip/profile.js"),
-        "profiler.js" => include_str!("chip/profiler.js"),
-        "recompiler.js" => include_str!("chip/recompiler.js"),
-        "riscv.js" => include_str!("chip/riscv.js"),
-        "rmt.js" => include_str!("chip/rmt.js"),
-        "strip.js" => include_str!("chip/strip.js"),
-        "wasm.js" => include_str!("chip/wasm.js"),
-        "worker.js" => include_str!("chip/worker.js"),
-        _ => return StatusCode::NOT_FOUND.into_response(),
+async fn chip_file(Path(file): Path<String>) -> Response {
+    let Some((_, source)) = chip::FILES.iter().find(|(name, _)| *name == file) else {
+        return StatusCode::NOT_FOUND.into_response();
     };
-    ([(header::CONTENT_TYPE, "text/javascript")], source).into_response()
+    ([(header::CONTENT_TYPE, "text/javascript")], *source).into_response()
+}
+
+/// What the author can use in code, with the price of each.
+async fn costs() -> Json<Vec<Cost>> {
+    let functions = FUNCTIONS.iter().map(|function| Cost {
+        title: function.name,
+        cycles: function.cycles,
+    });
+    Json(COSTS.iter().copied().chain(functions).collect())
 }
 
 async fn list(State(store): State<Arc<Store>>) -> Result<Json<Vec<String>>, Error> {

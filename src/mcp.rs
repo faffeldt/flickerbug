@@ -13,8 +13,8 @@ use rmcp::{
 use serde::Deserialize;
 
 use crate::{
-    export,
-    formula::FUNCTIONS,
+    chip, export,
+    formula::{COSTS, FUNCTIONS},
     sheet,
     store::{Error, Store},
 };
@@ -145,6 +145,22 @@ impl Mcp {
     }
 
     #[tool(
+        description = "Measure how fast an animation runs on an ESP32-C3: whether it reaches its target_fps, \
+            what limits it, how many LEDs would fit and which lines are expensive. Takes a few seconds.",
+        annotations(read_only_hint = true)
+    )]
+    async fn measure_animation(&self, Parameters(Name { name }): Parameters<Name>) -> Reply {
+        let stored = self.store.read(&name).map_err(failure)?;
+        let animation = stored.animation().map_err(failure)?;
+        let report = tokio::task::spawn_blocking(move || chip::measure(&name, &animation))
+            .await
+            .map_err(|error| failure(Error::Invalid(error.to_string())))?
+            .map_err(Error::Invalid)
+            .map_err(failure)?;
+        Ok(text(format!("revision {}\n{report}", stored.revision)))
+    }
+
+    #[tool(
         description = "Get an animation as a standalone no_std Rust module.",
         annotations(read_only_hint = true)
     )]
@@ -166,9 +182,18 @@ impl ServerHandler for Mcp {
     fn get_info(&self) -> ServerConfig {
         let functions: Vec<String> = FUNCTIONS
             .iter()
-            .map(|function| format!("- {}", function.help))
+            .map(|function| format!("- {} (~{} cycles)", function.help, function.cycles))
             .collect();
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions(format!("{GUIDE}\n{}\n", functions.join("\n")))
+        let costs: Vec<String> = COSTS
+            .iter()
+            .map(|cost| format!("- {}: ~{} cycles", cost.title, cost.cycles))
+            .collect();
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
+            format!(
+                "{GUIDE}\n{}\n\nOther costs on the ESP32-C3:\n{}\n",
+                functions.join("\n"),
+                costs.join("\n")
+            ),
+        )
     }
 }

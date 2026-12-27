@@ -3,6 +3,7 @@ use flickerbug::animation::Animation;
 const BY_HAND: &str = r##"width = 16
 height = 1
 duration_ms = 2400
+target_fps = 60
 code = '''
 // It's kept as it is, "quotes" and \ too.
 dot(x, y) * color

@@ -34,6 +34,7 @@ Any other agent that supports MCP over HTTP can use the same address.
 | `read_animation` | Get a file and its revision |
 | `write_animation` | Create or replace a file, refused if it is invalid or changed in the meantime |
 | `render_animation` | See any part of the loop as one image of labelled frames |
+| `measure_animation` | Measure the speed on an emulated ESP32-C3, needs Node 20 or newer |
 | `export_rust` | Get the Rust module |
 
 Changes by the agent show up in the open editor at once, and Undo also reverts them.
@@ -85,8 +86,13 @@ The editor shows the frame rate and whether the CPU or the data line limits it.
 The chip has 160 MHz, no floating point unit and one data line for all LEDs.
 Espressif does not publish how many cycles each instruction takes, so expect the speed to be roughly right.
 
+Set the frame rate you want as Target under Device, it is 30 fps otherwise.
+Device then shows how many LEDs the data line can send that fast.
+Below the code you see how many cycles the CPU has for each LED, and roughly what each function costs.
+
 Open the Profile tab next to the code to see why an animation is slow, also while the preview runs on this computer.
-It shows what limits the frame rate and which lines and functions of the formula take the time of the CPU.
+It shows whether the target is reached, also in the slowest of the measured frames, how many LEDs would fit,
+what limits the frame rate and which lines and functions of the formula take the time of the CPU.
 A slow browser does not change these numbers, because they are in the time of the chip.
 
 The firmware in [`src/firmware`](src/firmware) uses no SDK, and the emulator in [`src/chip`](src/chip) no libraries.

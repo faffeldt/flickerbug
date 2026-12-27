@@ -5,6 +5,7 @@
 use std::{array::from_fn, collections::BTreeMap};
 
 use proc_macro2::{Span, TokenStream, TokenTree};
+use serde::Serialize;
 use syn::{BinOp, Block, Expr, Lit, Pat, Stmt, UnOp, parse::Parser, spanned::Spanned};
 
 use crate::runtime::{self, Color};
@@ -34,18 +35,21 @@ pub enum Value {
 
 pub struct Function {
     pub name: &'static str,
-    args: &'static [Type],
+    pub args: &'static [Type],
     pub returns: Type,
+    /// Roughly what a call takes on the ESP32-C3.
+    pub cycles: u32,
     call: fn(&[Value]) -> Value,
     pub help: &'static str,
 }
 
 macro_rules! functions {
-    ($($name:ident($($arg:ident: $type:ident),*) -> $returns:ident, $help:literal;)*) => {
+    ($($name:ident($($arg:ident: $type:ident),*) -> $returns:ident, $cycles:literal, $help:literal;)*) => {
         &[$(Function {
             name: stringify!($name),
             args: &[$(Type::$type),*],
             returns: Type::$returns,
+            cycles: $cycles,
             call: |args| {
                 let [$(Value::$type($arg)),*] = args else {
                     unreachable!("arguments are type checked");
@@ -66,27 +70,57 @@ macro_rules! functions {
 }
 
 pub const FUNCTIONS: &[Function] = functions! {
-    sin(angle: Number) -> Number, "sine, in radians";
-    cos(angle: Number) -> Number, "cosine, in radians";
-    atan2(y: Number, x: Number) -> Number, "angle of a direction, in radians";
-    sqrt(value: Number) -> Number, "square root";
-    hypot(x: Number, y: Number) -> Number, "length of a vector, use it for distances";
-    pow(base: Number, exponent: Number) -> Number, "power";
-    exp(value: Number) -> Number, "e to the given power";
-    abs(value: Number) -> Number, "absolute value";
-    floor(value: Number) -> Number, "round down";
-    fract(value: Number) -> Number, "value minus its floor, wraps into 0..1";
-    min(a: Number, b: Number) -> Number, "smaller of the two";
-    max(a: Number, b: Number) -> Number, "larger of the two";
-    clamp(value: Number, low: Number, high: Number) -> Number, "limit to a range";
-    lerp(from: Number, to: Number, amount: Number) -> Number, "linear interpolation, amount 0..1";
-    smoothstep(from: Number, to: Number, value: Number) -> Number, "0 at from, 1 at to, soft in between";
-    random(x: Number, y: Number, z: Number) -> Number, "0..1, unrelated for each input, same input gives same result";
-    noise(x: Number, y: Number, z: Number) -> Number, "0..1, changes smoothly about once per unit";
-    rgb(r: Number, g: Number, b: Number) -> Color, "each 0..1";
-    hsv(hue: Number, saturation: Number, value: Number) -> Color, "each 0..1, hue wraps around";
-    mix(from: Color, to: Color, amount: Number) -> Color, "blend two colours, amount 0..1";
+    sin(angle: Number) -> Number, 1600, "sine, in radians";
+    cos(angle: Number) -> Number, 1600, "cosine, in radians";
+    atan2(y: Number, x: Number) -> Number, 1400, "angle of a direction, in radians";
+    sqrt(value: Number) -> Number, 150, "square root";
+    hypot(x: Number, y: Number) -> Number, 650, "length of a vector, use it for distances";
+    pow(base: Number, exponent: Number) -> Number, 7500, "power";
+    exp(value: Number) -> Number, 1400, "e to the given power";
+    abs(value: Number) -> Number, 10, "absolute value";
+    floor(value: Number) -> Number, 20, "round down";
+    fract(value: Number) -> Number, 150, "value minus its floor, wraps into 0..1";
+    min(a: Number, b: Number) -> Number, 10, "smaller of the two";
+    max(a: Number, b: Number) -> Number, 10, "larger of the two";
+    clamp(value: Number, low: Number, high: Number) -> Number, 30, "limit to a range";
+    lerp(from: Number, to: Number, amount: Number) -> Number, 250, "linear interpolation, amount 0..1";
+    smoothstep(from: Number, to: Number, value: Number) -> Number, 600, "0 at from, 1 at to, soft in between";
+    random(x: Number, y: Number, z: Number) -> Number, 150, "0..1, unrelated for each input, same input gives same result";
+    noise(x: Number, y: Number, z: Number) -> Number, 3200, "0..1, changes smoothly about once per unit";
+    rgb(r: Number, g: Number, b: Number) -> Color, 10, "each 0..1";
+    hsv(hue: Number, saturation: Number, value: Number) -> Color, 2500, "each 0..1, hue wraps around";
+    mix(from: Color, to: Color, amount: Number) -> Color, 800, "blend two colours, amount 0..1";
 };
+
+/// Something other than a function that takes time on the ESP32-C3.
+#[derive(Clone, Copy, Serialize)]
+pub struct Cost {
+    pub title: &'static str,
+    pub cycles: u32,
+}
+
+pub const COSTS: &[Cost] = &[
+    Cost {
+        title: "each LED, whatever the code does",
+        cycles: 1000,
+    },
+    Cost {
+        title: "+ - *",
+        cycles: 80,
+    },
+    Cost {
+        title: "/",
+        cycles: 130,
+    },
+    Cost {
+        title: "%",
+        cycles: 160,
+    },
+    Cost {
+        title: "a bitmap",
+        cycles: 130,
+    },
+];
 
 pub struct Formula {
     pub code: Node,
