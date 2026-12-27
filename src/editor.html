@@ -14,12 +14,17 @@
   * { box-sizing: border-box; }
   body {
     margin: 0; height: 100vh; display: grid;
-    grid-template: auto minmax(0, 1fr) auto / repeat(2, minmax(0, 1fr));
+    grid-template: auto minmax(0, 1fr) auto / var(--editor-width, 50%) minmax(0, 1fr);
     gap: 1px; background: var(--line); color: var(--text); font: 13px/1.4 system-ui, sans-serif;
   }
   header, section { background: var(--page); padding: 10px 14px; }
   header { grid-column: 1 / -1; }
   #editor { grid-row: 2 / 4; }
+  #editor, #stage { position: relative; }
+  .divider { position: absolute; z-index: 2; touch-action: none; user-select: none; }
+  .divider:hover, .divider:active { background: var(--accent); opacity: .6; }
+  #editor-divider { inset: 0 -4px 0 auto; width: 7px; cursor: col-resize; }
+  #params-divider { inset: auto 0 -4px; height: 7px; cursor: row-resize; }
   [hidden] { display: none !important; }
   header, .row { display: flex; align-items: center; gap: 8px; }
   header strong { color: var(--accent); margin-right: 6px; }
@@ -51,6 +56,8 @@
   .choice button:last-child { border-radius: 0 5px 5px 0; margin-left: -1px; }
   .choice [aria-pressed=true] { position: relative; border-color: var(--accent); color: var(--accent); }
   #stage { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
+  #stage { overflow: clip; overflow-clip-margin: 4px; } /* Room for the divider. */
+  #stage .row, #timeline-head .row { flex-wrap: wrap; }
   #view { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; }
   canvas { background: #000; border-radius: 6px; cursor: pointer; max-width: 100%; }
   .caption { color: var(--muted); align-self: start; }
@@ -71,7 +78,7 @@
   #bitmaps textarea { white-space: pre; overflow: auto; line-height: 1; resize: vertical; }
   #message { color: var(--error); white-space: pre-wrap; margin: 0; font: 12px/1.4 ui-monospace, monospace; }
   #message:empty { display: none; }
-  #timeline { max-height: 40vh; padding-top: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+  #timeline { height: var(--params-height, auto); max-height: var(--params-height, 40vh); padding-top: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
   .param { display: grid; grid-template-columns: 100px 200px 1fr 30px; align-items: center; gap: 10px; }
   #timeline-head {
     position: sticky; top: 0; z-index: 1; padding: 10px 0 4px; background: var(--page);
@@ -95,8 +102,8 @@
     body { height: auto; grid-template: none / minmax(0, 1fr); }
     #editor { grid-row: auto; }
     #code { min-height: 260px; }
-    #timeline { max-height: none; }
-    #timeline .row, #stage .row { flex-wrap: wrap; }
+    #timeline { height: auto; max-height: none; }
+    .divider { display: none; }
     #key-tools { grid-column: auto; }
     #view { height: 70vw; flex: none; }
     header { flex-wrap: wrap; }
@@ -151,6 +158,8 @@
     </dl>
   </div>
   <p id="message" role="status"></p>
+  <div id="editor-divider" class="divider" role="separator" tabindex="0" aria-orientation="vertical"
+    aria-label="Width of the editor" title="Drag to resize, double-click to reset"></div>
 </section>
 <section id="stage">
   <div class="row title-row">
@@ -173,6 +182,8 @@
   </div>
   <output id="chip-status" hidden title="The cycles per instruction are an estimate."></output>
   <output id="led">Click an LED to inspect it</output>
+  <div id="params-divider" class="divider" role="separator" tabindex="0" aria-orientation="horizontal"
+    aria-label="Height of the params" title="Drag to resize, double-click to reset"></div>
 </section>
 <section id="timeline">
   <div id="timeline-head">
@@ -221,6 +232,7 @@ const UNDO_PAUSE_MS = 600;
 const MAX_PITCH = 40;
 const MAX_WIRE_PITCH = 20;
 const MAX_WIRE_HEIGHT = 0.2; // Of the window.
+const MAX_WIRE_SHARE = 0.3; // Of the preview.
 const LED_MS = 0.03; // Both as in the firmware: 24 bits of 1.25 µs, and the silence after a frame.
 const LATCH_MS = 0.3;
 
@@ -347,7 +359,7 @@ function arrange() {
 function wrap(leds) {
   const style = getComputedStyle($("stage"));
   const across = $("stage").clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  const down = innerHeight * MAX_WIRE_HEIGHT;
+  const down = Math.min(innerHeight * MAX_WIRE_HEIGHT, $("stage").clientHeight * MAX_WIRE_SHARE);
   const columns = (pitch) => Math.min(leds, Math.max(1, Math.floor(across / pitch)));
   let pitch = MAX_WIRE_PITCH;
   while (pitch > 1 && Math.ceil(leds / columns(pitch)) * pitch > down) pitch -= 1;
@@ -879,6 +891,39 @@ tabs.forEach((tab, i) => {
     openTab(next);
     next.focus();
   };
+});
+
+// Sizes are in percent of the window and stay in this browser.
+function resizable({ divider, property, unit, low, high, sizeAt, currentSize, keys }) {
+  const set = (size) => {
+    const next = clamp(size, low, high);
+    document.body.style.setProperty(property, `${next}${unit}`);
+    localStorage.setItem(property, next);
+  };
+  const stored = parseFloat(localStorage.getItem(property));
+  if (stored) set(stored);
+  divider.onpointerdown = (down) => {
+    divider.setPointerCapture(down.pointerId);
+    divider.onpointermove = (move) => set(sizeAt(move));
+    divider.onpointerup = divider.onpointercancel = () => { divider.onpointermove = null; };
+  };
+  divider.ondblclick = () => {
+    document.body.style.removeProperty(property);
+    localStorage.removeItem(property);
+  };
+  divider.onkeydown = ({ key }) => { if (keys[key]) set(currentSize() + keys[key]); };
+}
+resizable({
+  divider: $("editor-divider"), property: "--editor-width", unit: "%", low: 25, high: 65,
+  sizeAt: (event) => event.clientX / innerWidth * 100,
+  currentSize: () => $("editor").offsetWidth / innerWidth * 100,
+  keys: { ArrowLeft: -2, ArrowRight: 2 },
+});
+resizable({
+  divider: $("params-divider"), property: "--params-height", unit: "vh", low: 12, high: 60,
+  sizeAt: (event) => (1 - event.clientY / innerHeight) * 100,
+  currentSize: () => $("timeline").offsetHeight / innerHeight * 100,
+  keys: { ArrowUp: 2, ArrowDown: -2 },
 });
 
 $("use-gpu").onclick = () => useChip(false);
