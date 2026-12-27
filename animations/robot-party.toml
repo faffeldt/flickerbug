@@ -2,32 +2,84 @@ width = 160
 height = 24
 duration_ms = 12000
 code = '''
-// Layer: far snow
-// One flake per column of cells. Whole falls per loop, so the end meets the start.
-let far_snow = {
-    let cell = floor(x / 5.0);
-    let phase = random(cell, 1.0, 5.0);
-    let falls = floor(far_speed) + floor(random(cell, 2.0, 5.0) * 3.0);
-    let drift = sin((progress * 6.0 + phase) * 6.2832) * far_sway;
-    let flake_x = (cell + 0.3 + 0.4 * random(cell, 3.0, 5.0)) * 5.0 + drift;
-    let flake_y = fract(progress * falls + phase) * (height + 8.0) - 4.0;
-    let distance = hypot(x - flake_x, y - flake_y);
-    let glow = exp(-distance * distance / (far_size * far_size));
-    let halo = 0.25 * exp(-distance / far_size);
-    far_color * (glow + halo) * far_brightness
-};
+let black = rgb(0.0, 0.0, 0.0);
 
-// Layer: robots, in front of the far snow
-let robots = {
+// Layer: text, dims what is behind it
+let is_text = y < 8.0 && y >= 1.0 && message(x - text_position, y - 1.0) == 1.0;
+if is_text {
+    // `arc` is made of two parabolas and looks like a sine, `sin` itself is slow. The snow drifts the same way.
+    let turn = fract(x * (1.0 / 24.0) - progress * 12.0) - 0.5;
+    let arc = turn * (16.0 * abs(turn) - 8.0);
+    let shine = 0.75 + arc * (0.19375 + 0.05625 * abs(arc));
+    text_color * shine
+} else {
+    // Both snow layers start above the panel and end below it. `depth` is 0..1 on that way.
+    let fall_height = height + 8.0;
+    let depth = (y + 4.0) * (1.0 / fall_height);
+
+    // Layer: near snow
+    // One flake per column of cells. Whole falls per loop, so the end meets the start.
+    let near_light = {
+        let cell = floor(x * (1.0 / 9.0));
+        let phase = random(cell, 1.0, 9.0);
+        let luck = random(cell, 2.0, 9.0);
+        let fallen = fract(phase + if luck < 1.0 / 3.0 {
+            progress * floor(near_speed)
+        } else if luck < 2.0 / 3.0 {
+            progress * (floor(near_speed) + 1.0)
+        } else {
+            progress * (floor(near_speed) + 2.0)
+        });
+        let from_y = depth - fallen;
+        // Farther away the halo is darker than half a step of an LED.
+        // 3.85 + brightness is just above ln(128 * brightness).
+        let reach = near_size * (3.85 + near_brightness);
+        if abs(from_y) > reach / fall_height {
+            0.0
+        } else {
+            let swing = phase + (fract(progress * 6.0) - 0.5);
+            let turn = if swing < 0.5 { swing } else { swing - 1.0 };
+            let arc = turn * (16.0 * abs(turn) - 8.0);
+            let drift = arc * (0.775 + 0.225 * abs(arc)) * near_sway;
+            let from_x = x - (cell + 0.3 + 0.4 * random(cell, 3.0, 9.0)) * 9.0 - drift;
+            let squared = from_x * from_x + from_y * from_y * (fall_height * fall_height);
+            if squared > reach * reach {
+                0.0
+            } else {
+                // exp(-4.0 * a) is about (1.0 - 0.966 * a + 0.333 * a * a) to the power of 4, and `exp` is slow too.
+                let a = sqrt(squared) * (0.25 / near_size);
+                let root = 1.0 - a * (0.966 - 0.333 * a);
+                let halo = 0.25 * (root * root) * (root * root);
+                // The same for exp(-8.0 * b), which is black from 6.0 on.
+                let b = squared * (0.125 / (near_size * near_size));
+                let glow = if b > 0.75 {
+                    0.0
+                } else {
+                    let root = 1.0 - b * (0.993 - 0.4217 * b);
+                    let square = root * root;
+                    (square * square) * (square * square)
+                };
+                glow + halo
+            }
+        }
+    };
+
+    // Layer: robots, in front of the far snow
     let spacing = width / robot_count;
-    let robot = floor(x / spacing);
-    let column = floor(x - robot * spacing - (spacing - 11.0) / 2.0);
+    let margin = (spacing - 11.0) / 2.0;
+    let is_robot_row = y >= height - 15.0;
+    let robot = if is_robot_row { floor(x * (robot_count / width)) } else { 0.0 };
+    let from_left = if is_robot_row { x - robot * spacing } else { -1.0 };
+    let is_near_robot = from_left >= margin && from_left < margin + 11.0;
+    let column = if is_near_robot { floor(from_left - margin) } else { 0.0 };
 
     // Even beats lean to one side, odd beats jump. Neighbours are one beat apart.
-    let step = (floor(progress * beats) + robot) % 4.0;
-    let jumping = step % 2.0 == 1.0;
-    let row = y - (height - 14.0) + if jumping { 1.0 } else { 0.0 };
-    let body = if jumping {
+    let step = if is_near_robot { (floor(progress * beats) + robot) % 4.0 } else { 0.0 };
+    let jumping = step == 1.0 || step == 3.0;
+    let row = y - if jumping { height - 15.0 } else { height - 14.0 };
+    let body = if !is_near_robot {
+        0.0
+    } else if jumping {
         jump(column, row)
     } else if step == 0.0 {
         lean(column, row)
@@ -35,30 +87,63 @@ let robots = {
         lean(10.0 - column, row)
     };
 
-    let color = hsv(progress * color_cycles + robot / robot_count, 1.0, 1.0);
-    let shaded = color * (1.0 - 0.05 * row);
-    mix(mix(far_snow, shaded, body), rgb(1.0, 1.0, 1.0), eyes(column, row))
-};
+    let behind = if body == 1.0 {
+        // The same as `hsv` with full saturation, without the parts that are not needed then.
+        let hue = 6.0 * fract(progress * color_cycles + robot * (1.0 / robot_count));
+        let red = clamp(abs(hue - 3.0) - 1.0, 0.0, 1.0);
+        let green = clamp(2.0 - abs(hue - 2.0), 0.0, 1.0);
+        let blue = clamp(2.0 - abs(hue - 4.0), 0.0, 1.0);
+        rgb(red, green, blue) * (1.0 - 0.05 * row)
+    } else if is_near_robot && eyes(column, row) == 1.0 {
+        rgb(1.0, 1.0, 1.0)
+    } else {
+        // Layer: far snow, like the near snow but smaller
+        let far_light = {
+            let cell = floor(x * (1.0 / 5.0));
+            let phase = random(cell, 1.0, 5.0);
+            let luck = random(cell, 2.0, 5.0);
+            let fallen = fract(phase + if luck < 1.0 / 3.0 {
+                progress * floor(far_speed)
+            } else if luck < 2.0 / 3.0 {
+                progress * (floor(far_speed) + 1.0)
+            } else {
+                progress * (floor(far_speed) + 2.0)
+            });
+            let from_y = depth - fallen;
+            let reach = far_size * (3.85 + far_brightness);
+            if abs(from_y) > reach / fall_height {
+                0.0
+            } else {
+                let swing = phase + (fract(progress * 6.0) - 0.5);
+                let turn = if swing < 0.5 { swing } else { swing - 1.0 };
+                let arc = turn * (16.0 * abs(turn) - 8.0);
+                let drift = arc * (0.775 + 0.225 * abs(arc)) * far_sway;
+                let from_x = x - (cell + 0.3 + 0.4 * random(cell, 3.0, 5.0)) * 5.0 - drift;
+                let squared = from_x * from_x + from_y * from_y * (fall_height * fall_height);
+                if squared > reach * reach {
+                    0.0
+                } else {
+                    let a = sqrt(squared) * (0.25 / far_size);
+                    let root = 1.0 - a * (0.966 - 0.333 * a);
+                    let halo = 0.25 * (root * root) * (root * root);
+                    let b = squared * (0.125 / (far_size * far_size));
+                    let glow = if b > 0.75 {
+                        0.0
+                    } else {
+                        let root = 1.0 - b * (0.993 - 0.4217 * b);
+                        let square = root * root;
+                        (square * square) * (square * square)
+                    };
+                    glow + halo
+                }
+            }
+        };
+        if far_light == 0.0 { black } else { (far_color * far_brightness) * far_light }
+    };
 
-// Layer: near snow, like the far snow but larger
-let near_snow = {
-    let cell = floor(x / 9.0);
-    let phase = random(cell, 1.0, 9.0);
-    let falls = floor(near_speed) + floor(random(cell, 2.0, 9.0) * 3.0);
-    let drift = sin((progress * 6.0 + phase) * 6.2832) * near_sway;
-    let flake_x = (cell + 0.3 + 0.4 * random(cell, 3.0, 9.0)) * 9.0 + drift;
-    let flake_y = fract(progress * falls + phase) * (height + 8.0) - 4.0;
-    let distance = hypot(x - flake_x, y - flake_y);
-    let glow = exp(-distance * distance / (near_size * near_size));
-    let halo = 0.25 * exp(-distance / near_size);
-    near_color * (glow + halo) * near_brightness
-};
-
-// Layer: text, dims what is behind it
-let scene = robots + near_snow;
-let lit = message(x - text_position, y - 1.0);
-let shine = 0.75 + 0.25 * sin((x / 24.0 - progress * 12.0) * 6.2832);
-mix(scene * (1.0 - 0.6 * smoothstep(9.0, 7.0, y)), text_color * shine, lit)
+    let scene = if near_light == 0.0 { behind } else { behind + (near_color * near_brightness) * near_light };
+    if y < 8.0 { scene * 0.4 } else if y < 9.0 { scene * 0.7 } else { scene }
+}
 '''
 
 [params.far_brightness]

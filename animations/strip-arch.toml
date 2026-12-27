@@ -2,16 +2,57 @@ width = 60
 height = 24
 duration_ms = 4000
 code = '''
-// Layer: glow
-let wave = noise(x * 0.12, y * 0.12, sin(progress * 6.2832) + 1.0);
-let glow = hsv(hue + wave * 0.35, 1.0, brightness * wave);
-
 // Layer: runners
 // They follow the wire, not the picture. Whole runners per loop, so the end meets the start.
-let behind = fract(progress * 2.0 - index / leds * floor(runner_count));
-let runners = runner_color * pow(1.0 - behind, runner_sharpness);
+let behind = fract(progress * 2.0 - index * (floor(runner_count) / leds));
 
-glow + runners
+// The tail is pow(1.0 - behind, runner_sharpness), which is too slow to compute for each LED.
+// So compute its square root at 0, 1, 2 and 3 thirds of the visible part, once per frame: 1.0, near, far and 0.0.
+// Then draw a cubic through these and square it. A tail that is almost straight fits better without the root.
+// The pows only run once per frame if they come before the noise.
+let is_straight = runner_sharpness < 2.0;
+let exponent = if is_straight { runner_sharpness } else { runner_sharpness / 2.0 };
+let visible = min(1.0, 5.0 / runner_sharpness);
+let near = pow(1.0 - visible / 3.0, exponent);
+let far = pow(1.0 - visible / 1.5, exponent);
+let c = (near - far) / 2.0 - 1.0 / 6.0;
+let b = (far - 2.0 * near + 1.0) / 2.0 - 3.0 * c;
+let a = near - 1.0 - b - c;
+let thirds = 3.0 / visible;
+
+// Layer: glow
+// `swing` is sin(progress * 6.2832) as a polynomial. With that, and with an `abs` around a value that is never
+// negative anyway, the compiler can compute the part of the noise that depends on time once per frame.
+let bend = progress * (1.0 - progress);
+let swing = (1.0 - 2.0 * progress) * bend * (6.2832 + bend * (18.117 + bend * 28.064));
+let wave = noise(x * 0.12, y * 0.12, abs(swing + 1.0));
+
+// hsv(hue + wave * 0.35, 1.0, light) by hand, in sixths of the colour wheel.
+// One channel is light, one is 0.0 and only one is in between.
+let light = brightness * wave;
+let start = hue * 6.0;
+let turn = wave * 2.1;
+let glow = if turn < 4.0 - start {
+    if turn < 1.0 - start { rgb(light, light * (turn + start), 0.0) }
+    else if turn < 2.0 - start { rgb(light * ((2.0 - start) - turn), light, 0.0) }
+    else if turn < 3.0 - start { rgb(0.0, light, light * (turn - (2.0 - start))) }
+    else { rgb(0.0, light * ((4.0 - start) - turn), light) }
+} else if turn < 6.0 - start {
+    if turn < 5.0 - start { rgb(light * (turn - (4.0 - start)), 0.0, light) }
+    else { rgb(light, 0.0, light * ((6.0 - start) - turn)) }
+} else {
+    if turn < 7.0 - start { rgb(light, light * (turn - (6.0 - start)), 0.0) }
+    else if turn < 8.0 - start { rgb(light * ((8.0 - start) - turn), light, 0.0) }
+    else { rgb(0.0, light, light * (turn - (8.0 - start))) }
+};
+
+if behind < visible {
+    let along = behind * thirds;
+    let root = 1.0 + along * (a + along * (b + along * c));
+    glow + runner_color * (if is_straight { root } else { root * root })
+} else {
+    glow
+}
 '''
 
 [[strips]]
