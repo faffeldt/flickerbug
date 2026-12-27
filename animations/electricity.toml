@@ -140,40 +140,40 @@ keys = [{ at_ms = 0, value = 0.6 }]
 
 [params.first_color]
 keys = [
-  { at_ms = 0, value = "#30ff9e", ease = "hold" },
-  { at_ms = 1500, value = "#36ffa0", ease = "hold" },
-  { at_ms = 3000, value = "#3affcd", ease = "hold" },
-  { at_ms = 4500, value = "#227cff", ease = "hold" },
-  { at_ms = 6000, value = "#27ffa3", ease = "hold" },
-  { at_ms = 7500, value = "#3be9ff", ease = "hold" },
-  { at_ms = 9000, value = "#31ffe8", ease = "hold" },
-  { at_ms = 10500, value = "#40ffa2", ease = "hold" },
+  { at_ms = 0, value = "#ff2626", ease = "hold" },
+  { at_ms = 1500, value = "#ffad26", ease = "hold" },
+  { at_ms = 3000, value = "#c0ff26", ease = "hold" },
+  { at_ms = 4500, value = "#3dff26", ease = "hold" },
+  { at_ms = 6000, value = "#26ffbf", ease = "hold" },
+  { at_ms = 7500, value = "#267cff", ease = "hold" },
+  { at_ms = 9000, value = "#7c26ff", ease = "hold" },
+  { at_ms = 10500, value = "#ff26c0", ease = "hold" },
 ]
 
 [params.second_color]
 keys = [
-  { at_ms = 0, value = "#4552ff", ease = "hold" },
-  { at_ms = 500, value = "#ff4464", ease = "hold" },
-  { at_ms = 2000, value = "#4040ff", ease = "hold" },
-  { at_ms = 3500, value = "#ff39b3", ease = "hold" },
-  { at_ms = 5000, value = "#ff3a98", ease = "hold" },
-  { at_ms = 6500, value = "#9e34ff", ease = "hold" },
-  { at_ms = 8000, value = "#873aff", ease = "hold" },
-  { at_ms = 9500, value = "#4f1aff", ease = "hold" },
-  { at_ms = 11000, value = "#4552ff", ease = "hold" },
+  { at_ms = 0, value = "#ff26ab", ease = "hold" },
+  { at_ms = 500, value = "#ff4826", ease = "hold" },
+  { at_ms = 2000, value = "#ffea26", ease = "hold" },
+  { at_ms = 3500, value = "#afff26", ease = "hold" },
+  { at_ms = 5000, value = "#26ff31", ease = "hold" },
+  { at_ms = 6500, value = "#26f0ff", ease = "hold" },
+  { at_ms = 8000, value = "#2661ff", ease = "hold" },
+  { at_ms = 9500, value = "#b426ff", ease = "hold" },
+  { at_ms = 11000, value = "#ff26ab", ease = "hold" },
 ]
 
 [params.third_color]
 keys = [
-  { at_ms = 0, value = "#c9ff22", ease = "hold" },
-  { at_ms = 1000, value = "#c7ff43", ease = "hold" },
-  { at_ms = 2500, value = "#ffc216", ease = "hold" },
-  { at_ms = 4000, value = "#d7ff1f", ease = "hold" },
-  { at_ms = 5500, value = "#e6ff1d", ease = "hold" },
-  { at_ms = 7000, value = "#ffec27", ease = "hold" },
-  { at_ms = 8500, value = "#ffd21b", ease = "hold" },
-  { at_ms = 10000, value = "#ff483e", ease = "hold" },
-  { at_ms = 11500, value = "#c9ff22", ease = "hold" },
+  { at_ms = 0, value = "#ff2663", ease = "hold" },
+  { at_ms = 1000, value = "#ff8126", ease = "hold" },
+  { at_ms = 2500, value = "#d5ff26", ease = "hold" },
+  { at_ms = 4000, value = "#60ff26", ease = "hold" },
+  { at_ms = 5500, value = "#26ff8c", ease = "hold" },
+  { at_ms = 7000, value = "#26bcff", ease = "hold" },
+  { at_ms = 8500, value = "#2b26ff", ease = "hold" },
+  { at_ms = 10000, value = "#fb26ff", ease = "hold" },
+  { at_ms = 11500, value = "#ff2663", ease = "hold" },
 ]
 
 [bitmaps]
