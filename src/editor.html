@@ -33,6 +33,17 @@
   [hidden] { display: none !important; }
   header, .row { display: flex; align-items: center; gap: 8px; }
   header strong { margin-right: 6px; font-size: 15px; color: var(--accent); }
+  header { flex-wrap: wrap; }
+  #exports {
+    flex-basis: 100%; max-height: 30vh; overflow: auto;
+    display: grid; grid-template-columns: auto minmax(0, 200px) minmax(0, 1fr) auto auto; gap: 4px 12px;
+  }
+  #exports > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+  #exports progress { width: 100%; accent-color: var(--accent); }
+  #exports .status { grid-column: 3; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #exports button { grid-column: 5; }
+  #exports .status.over { color: var(--error); }
+  #exports a { color: inherit; padding: 5px 7px; }
   ::selection { background: #a875ff59; }
   .grow { flex: 1; }
   button, input, select, textarea {
@@ -53,7 +64,6 @@
   .icon-select select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
   .icon-select:hover { border-color: var(--violet); }
   .icon-select:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .icon-select:has(:disabled) .icon { color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   input[type=number] { width: 5.5em; }
   input[type=range] { padding: 0; accent-color: var(--accent); }
@@ -165,7 +175,6 @@
     .divider { display: none; }
     #key-tools { grid-column: auto; }
     #view { height: 70vw; flex: none; }
-    header { flex-wrap: wrap; }
     .param { grid-template-columns: 1fr; gap: 4px; }
   }
 </style>
@@ -245,6 +254,7 @@
   <button id="connect" title="Connect agent" aria-label="Connect agent">
     <svg class="icon" aria-hidden="true"><use href="#icon-agent"/></svg>
   </button>
+  <div id="exports" role="group" aria-label="Exports" hidden></div>
 </header>
 <section id="editor">
   <div role="tablist" aria-label="Editor">
@@ -636,6 +646,7 @@ async function poll() {
     const names = await refreshNames();
     if (!name && names.length) await open(names.includes(location.hash.slice(1)) ? location.hash.slice(1) : names[0]);
     else if (name && !saving && changes === savedChanges) await pull();
+    await showExports();
   } catch {
     say("The flickerbug server is not reachable.");
   }
@@ -1328,22 +1339,73 @@ $("export").onchange = async () => {
     else say(text);
     return;
   }
-  const button = $("export").parentElement;
-  $("export").disabled = true;
-  button.title = "Exporting…";
-  try {
-    const response = await api(`/${target}/video/${format}`);
-    if (!response.ok) return say(await response.text());
-    const href = URL.createObjectURL(await response.blob());
-    h("a", { href, download: `${target}.${format}` }).click();
-    setTimeout(() => URL.revokeObjectURL(href), 60_000);
-  } catch {
-    say("The export did not finish.");
-  } finally {
-    $("export").disabled = false;
-    button.title = "Export";
-  }
+  const response = await fetch("/api/exports", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: target, format }),
+  });
+  if (!response.ok) return say(await response.text());
+  startedExports.add(await response.json());
+  await showExports();
 };
+
+// Exports
+
+const startedExports = new Set(); // By this tab, which downloads them once they are done.
+const exportRows = new Map();
+
+async function showExports() {
+  const exports = await (await fetch("/api/exports")).json();
+  for (const [id, { row }] of exportRows) {
+    if (exports.some((job) => job.id === id)) continue;
+    row.remove();
+    exportRows.delete(id);
+  }
+  for (const job of exports) {
+    if (!exportRows.has(job.id)) exportRows.set(job.id, createExportRow(job));
+    showExport(exportRows.get(job.id), job);
+    if (job.status === "done" && startedExports.delete(job.id)) exportRows.get(job.id).download.click();
+  }
+  $("exports").hidden = !exports.length;
+}
+
+function createExportRow({ id, name, format }) {
+  const file = `${name}.${format}`;
+  const bar = h("progress", { max: 1, ariaLabel: `Progress of ${file}` });
+  const status = h("span", { className: "status" });
+  const icon = $("export").parentElement.querySelector(".icon").cloneNode(true);
+  const download = h("a", { href: `/api/exports/${id}/file`, download: file, title: "Download", hidden: true }, icon);
+  download.ariaLabel = `Download ${file}`;
+  const remove = iconButton("close", "Cancel", `Cancel ${file}`);
+  remove.onclick = async () => {
+    await fetch(`/api/exports/${id}`, { method: "DELETE" });
+    await showExports();
+  };
+  const row = h("div", {}, h("span", { textContent: file }), bar, status, download, remove);
+  $("exports").append(row);
+  return { file, row, bar, status, download, remove };
+}
+
+function showExport({ file, bar, status, download, remove }, job) {
+  const isActive = job.status === "queued" || job.status === "running";
+  bar.hidden = !isActive;
+  bar.value = job.status === "running" ? job.frames_done / job.frames : 0;
+  status.textContent = exportStatus(job);
+  status.classList.toggle("over", job.status === "failed");
+  download.hidden = job.status !== "done";
+  if (!isActive) relabel(remove, "close", "Remove", `Remove ${file}`);
+}
+
+function exportStatus({ status, frames_done, frames, seconds, bytes, reason }) {
+  if (status === "queued") return "waiting";
+  if (status === "failed") return reason;
+  if (status === "done") return `${(bytes / 1e6).toFixed(1)} MB`;
+  if (frames_done === frames) return "finishing";
+  const percent = `${Math.floor(frames_done / frames * 100)} %`;
+  if (seconds < 1 || !frames_done) return percent;
+  return `${percent}, ${Math.ceil(seconds / frames_done * (frames - frames_done))} s left`;
+}
+
 $("connect").onclick = () => showText(
   "Run this once in your project, then ask your agent to change or review an animation:",
   `claude mcp add --transport http flickerbug ${location.origin}/mcp`,

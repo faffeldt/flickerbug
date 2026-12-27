@@ -1,15 +1,17 @@
 //! The editor page, the API behind it and the MCP endpoint.
 
-use std::sync::Arc;
+use std::{io, sync::Arc};
 
 use axum::{
     Json, Router,
-    extract::{Path, Request, State},
+    body::Body,
+    extract::{FromRef, Path, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
-    routing::get,
+    routing::{delete, get},
 };
+use futures_util::stream;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -18,14 +20,33 @@ use serde::{Deserialize, Serialize};
 use crate::{
     animation::Animation,
     chip, export,
+    exports::{Export, Exports, Overview},
     firmware::{self, Profiled},
     formula::{COSTS, Cost, FUNCTIONS},
     glsl::{self, Shader},
     mcp::Mcp,
     player::Player,
     store::{Error, Store},
-    video::{self, Format},
+    video::Format,
 };
+
+#[derive(Clone)]
+struct Shared {
+    store: Arc<Store>,
+    exports: Arc<Exports>,
+}
+
+impl FromRef<Shared> for Arc<Store> {
+    fn from_ref(shared: &Shared) -> Self {
+        shared.store.clone()
+    }
+}
+
+impl FromRef<Shared> for Arc<Exports> {
+    fn from_ref(shared: &Shared) -> Self {
+        shared.exports.clone()
+    }
+}
 
 #[derive(Serialize)]
 struct Opened {
@@ -110,13 +131,19 @@ pub fn router(store: Arc<Store>) -> Router {
         .route("/api/animations", get(list))
         .route("/api/animations/{name}", get(open).put(save))
         .route("/api/animations/{name}/video/{format}", get(video))
+        .route("/api/exports", get(list_exports).post(start_export))
+        .route("/api/exports/{id}", delete(remove_export))
+        .route("/api/exports/{id}/file", get(export_file))
         .route("/api/animations/{name}/rust", get(rust))
         .route("/api/animations/{name}/firmware", get(firmware))
         .route(
             "/api/animations/{name}/profiled-firmware",
             get(profiled_firmware),
         )
-        .with_state(store)
+        .with_state(Shared {
+            store,
+            exports: Arc::new(Exports::new()),
+        })
         .route_service("/mcp", mcp)
         .layer(middleware::from_fn(only_local))
 }
@@ -187,21 +214,80 @@ async fn save(
     Ok(Json(Scene::new(revision, player)))
 }
 
+#[derive(Deserialize)]
+struct NewExport {
+    name: String,
+    format: Format,
+}
+
+async fn start_export(
+    State(store): State<Arc<Store>>,
+    State(exports): State<Arc<Exports>>,
+    Json(NewExport { name, format }): Json<NewExport>,
+) -> Result<Json<u64>, Error> {
+    let player = store.read(&name)?.player()?;
+    Ok(Json(exports.start(name, format, player).id))
+}
+
+async fn list_exports(State(exports): State<Arc<Exports>>) -> Json<Vec<Overview>> {
+    Json(exports.list())
+}
+
+async fn remove_export(State(exports): State<Arc<Exports>>, Path(id): Path<u64>) {
+    exports.remove(id);
+}
+
+async fn export_file(
+    State(exports): State<Arc<Exports>>,
+    Path(id): Path<u64>,
+) -> Result<Response, Error> {
+    let export = exports.find(id).ok_or(Error::NotFound)?;
+    download(&export).await
+}
+
+/// Exports and downloads in one request. The export stops if the client goes away.
 async fn video(
     State(store): State<Arc<Store>>,
+    State(exports): State<Arc<Exports>>,
     Path((name, format)): Path<(String, Format)>,
 ) -> Result<Response, Error> {
+    struct Remove(Arc<Exports>, u64);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            self.0.remove(self.1);
+        }
+    }
     let player = store.read(&name)?.player()?;
-    let bytes = tokio::task::spawn_blocking(move || video::encode(&player, format))
-        .await
-        .map_err(|error| Error::Invalid(error.to_string()))?
-        .map_err(Error::Invalid)?;
-    let file = format!("attachment; filename=\"{name}.{}\"", format.extension());
+    let export = exports.start(name, format, player);
+    let _remove = Remove(exports, export.id);
+    download(&export).await
+}
+
+/// Waits until the export is finished.
+async fn download(export: &Export) -> Result<Response, Error> {
+    const CHUNK: usize = 1 << 20;
+    let video = export.video().await.map_err(Error::Invalid)?;
+    let name = format!("{}.{}", export.name, export.format.extension());
     let headers = [
-        (header::CONTENT_TYPE, format.content_type().to_string()),
-        (header::CONTENT_DISPOSITION, file),
+        (
+            header::CONTENT_TYPE,
+            export.format.content_type().to_string(),
+        ),
+        (header::CONTENT_LENGTH, video.bytes.to_string()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}\""),
+        ),
     ];
-    Ok((headers, bytes).into_response())
+    let chunks = stream::try_unfold(0, move |at| {
+        let video = video.clone();
+        async move {
+            let chunk = tokio::task::spawn_blocking(move || video.read(at, CHUNK)).await??;
+            let next = at + chunk.len() as u64;
+            io::Result::Ok((!chunk.is_empty()).then_some((chunk, next)))
+        }
+    });
+    Ok((headers, Body::from_stream(chunks)).into_response())
 }
 
 async fn firmware(
