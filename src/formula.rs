@@ -2,7 +2,7 @@
 //!
 //! Everything accepted here must also compile as Rust. When in doubt, reject it.
 
-use std::{array::from_fn, collections::BTreeMap};
+use std::{array::from_fn, borrow::Cow, collections::BTreeMap, rc::Rc};
 
 use proc_macro2::{Span, TokenStream, TokenTree};
 use serde::Serialize;
@@ -18,19 +18,42 @@ pub enum Type {
 }
 
 /// Formulas run for this many LEDs at once, so walking the tree costs little per LED.
-pub const LANES: usize = 64;
+pub const LANES: usize = 256;
 
 pub type Lanes<T> = [T; LANES];
 
-#[derive(Clone, Copy)]
-#[allow(
-    clippy::large_enum_variant,
-    reason = "a box per value would cost more than copying"
-)]
+/// What does not differ between the LEDs is computed once for all lanes, and reading a variable copies no lanes.
+#[derive(Clone)]
+pub enum Values<T> {
+    Same(T),
+    Each(Rc<Lanes<T>>),
+}
+
+impl<T: Copy> Values<T> {
+    pub fn each(values: impl FnMut(usize) -> T) -> Self {
+        Values::Each(Rc::new(from_fn(values)))
+    }
+
+    pub fn lanes(&self) -> Cow<'_, Lanes<T>> {
+        match self {
+            Values::Same(value) => Cow::Owned([*value; LANES]),
+            Values::Each(values) => Cow::Borrowed(values),
+        }
+    }
+
+    fn map(&self, change: impl Fn(T) -> T) -> Self {
+        match self {
+            Values::Same(value) => Values::Same(change(*value)),
+            Values::Each(values) => Values::Each(Rc::new(values.map(change))),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub enum Value {
-    Number(Lanes<f32>),
-    Bool(Lanes<bool>),
-    Color(Lanes<Color>),
+    Number(Values<f32>),
+    Bool(Values<bool>),
+    Color(Values<Color>),
 }
 
 pub struct Function {
@@ -54,7 +77,11 @@ macro_rules! functions {
                 let [$(Value::$type($arg)),*] = args else {
                     unreachable!("arguments are type checked");
                 };
-                Value::$returns(from_fn(|lane| runtime::$name($($arg[lane]),*)))
+                if let ($(Values::Same($arg),)*) = ($($arg,)*) {
+                    return Value::$returns(Values::Same(runtime::$name($(*$arg),*)));
+                }
+                $(let $arg = &*$arg.lanes();)*
+                Value::$returns(Values::each(|lane| runtime::$name($($arg[lane]),*)))
             },
             help: concat!(
                 stringify!($name),
@@ -183,11 +210,11 @@ impl Formula {
 
     /// What `eval` works on. The variables come first and can be changed between runs.
     pub fn memory(&self, mut variables: Vec<Value>) -> Vec<Value> {
-        variables.resize(self.slots, Value::Bool([false; LANES]));
+        variables.resize(self.slots, Value::Bool(Values::Same(false)));
         variables
     }
 
-    pub fn eval(&self, memory: &mut [Value]) -> Lanes<Color> {
+    pub fn eval(&self, memory: &mut [Value]) -> Values<Color> {
         match self.code.eval(memory, &self.bitmaps) {
             Value::Color(color) => color,
             _ => unreachable!("the result is type checked"),
@@ -409,8 +436,12 @@ fn operator(op: &BinOp, left: Type, right: Type) -> Option<&'static Operator> {
                 symbol: stringify!($symbol),
                 returns: Type::$returns,
                 call: |left, right| match (left, right) {
+                    (Value::$left(Values::Same(left)), Value::$right(Values::Same(right))) => {
+                        Value::$returns(Values::Same(left $symbol right))
+                    }
                     (Value::$left(left), Value::$right(right)) => {
-                        Value::$returns(from_fn(|lane| left[lane] $symbol right[lane]))
+                        let (left, right) = (&*left.lanes(), &*right.lanes());
+                        Value::$returns(Values::each(|lane| left[lane] $symbol right[lane]))
                     }
                     _ => unreachable!("operands are type checked"),
                 },
@@ -443,9 +474,9 @@ fn operator(op: &BinOp, left: Type, right: Type) -> Option<&'static Operator> {
 impl Node {
     fn eval(&self, memory: &mut [Value], bitmaps: &[Vec<String>]) -> Value {
         match self {
-            Node::Number(value) => Value::Number([*value; LANES]),
-            Node::Bool(value) => Value::Bool([*value; LANES]),
-            Node::Slot(slot) => memory[*slot],
+            Node::Number(value) => Value::Number(Values::Same(*value)),
+            Node::Bool(value) => Value::Bool(Values::Same(*value)),
+            Node::Slot(slot) => memory[*slot].clone(),
             Node::Negate(value) => Value::Number(value.eval_number(memory, bitmaps).map(|v| -v)),
             Node::Not(value) => Value::Bool(value.eval_bool(memory, bitmaps).map(|v| !v)),
             Node::Binary(op, operands) => {
@@ -455,24 +486,30 @@ impl Node {
             }
             Node::If(parts) => {
                 let (condition, then, otherwise) = &**parts;
-                let condition = condition.eval_bool(memory, bitmaps);
-                if condition == [true; LANES] {
+                let condition = match condition.eval_bool(memory, bitmaps) {
+                    Values::Same(true) => return then.eval(memory, bitmaps),
+                    Values::Same(false) => return otherwise.eval(memory, bitmaps),
+                    Values::Each(condition) => condition,
+                };
+                if *condition == [true; LANES] {
                     return then.eval(memory, bitmaps);
                 }
-                if condition == [false; LANES] {
+                if *condition == [false; LANES] {
                     return otherwise.eval(memory, bitmaps);
                 }
                 let then = then.eval(memory, bitmaps);
                 let otherwise = otherwise.eval(memory, bitmaps);
                 match (then, otherwise) {
-                    (Value::Number(a), Value::Number(b)) => Value::Number(select(condition, a, b)),
-                    (Value::Bool(a), Value::Bool(b)) => Value::Bool(select(condition, a, b)),
-                    (Value::Color(a), Value::Color(b)) => Value::Color(select(condition, a, b)),
+                    (Value::Number(a), Value::Number(b)) => {
+                        Value::Number(select(&condition, &a, &b))
+                    }
+                    (Value::Bool(a), Value::Bool(b)) => Value::Bool(select(&condition, &a, &b)),
+                    (Value::Color(a), Value::Color(b)) => Value::Color(select(&condition, &a, &b)),
                     _ => unreachable!("branches are type checked"),
                 }
             }
             Node::Call(function, args) => {
-                let mut values = [Value::Bool([false; LANES]); 3];
+                let mut values = [const { Value::Bool(Values::Same(false)) }; 3];
                 for (value, arg) in values.iter_mut().zip(args) {
                     *value = arg.eval(memory, bitmaps);
                 }
@@ -481,9 +518,12 @@ impl Node {
             Node::Bitmap(bitmap, position) => {
                 let x = position.0.eval_number(memory, bitmaps);
                 let y = position.1.eval_number(memory, bitmaps);
-                Value::Number(from_fn(|lane| {
-                    runtime::bitmap(&bitmaps[*bitmap], x[lane], y[lane])
-                }))
+                let rows = &bitmaps[*bitmap];
+                if let (Values::Same(x), Values::Same(y)) = (&x, &y) {
+                    return Value::Number(Values::Same(runtime::bitmap(rows, *x, *y)));
+                }
+                let (x, y) = (&*x.lanes(), &*y.lanes());
+                Value::Number(Values::each(|lane| runtime::bitmap(rows, x[lane], y[lane])))
             }
             Node::Block(lets, result) => {
                 for (slot, value) in lets {
@@ -494,14 +534,14 @@ impl Node {
         }
     }
 
-    fn eval_number(&self, memory: &mut [Value], bitmaps: &[Vec<String>]) -> Lanes<f32> {
+    fn eval_number(&self, memory: &mut [Value], bitmaps: &[Vec<String>]) -> Values<f32> {
         match self.eval(memory, bitmaps) {
             Value::Number(value) => value,
             _ => unreachable!("numbers are type checked"),
         }
     }
 
-    fn eval_bool(&self, memory: &mut [Value], bitmaps: &[Vec<String>]) -> Lanes<bool> {
+    fn eval_bool(&self, memory: &mut [Value], bitmaps: &[Vec<String>]) -> Values<bool> {
         match self.eval(memory, bitmaps) {
             Value::Bool(value) => value,
             _ => unreachable!("conditions are type checked"),
@@ -509,8 +549,9 @@ impl Node {
     }
 }
 
-fn select<T: Copy>(condition: Lanes<bool>, then: Lanes<T>, otherwise: Lanes<T>) -> Lanes<T> {
-    from_fn(|lane| {
+fn select<T: Copy>(condition: &Lanes<bool>, then: &Values<T>, otherwise: &Values<T>) -> Values<T> {
+    let (then, otherwise) = (&*then.lanes(), &*otherwise.lanes());
+    Values::each(|lane| {
         if condition[lane] {
             then[lane]
         } else {
@@ -526,8 +567,8 @@ mod tests {
     fn red(source: &str) -> Result<f32, String> {
         let bitmaps = BTreeMap::from([("dots".to_string(), "#.\n..#".to_string())]);
         let formula = Formula::compile(source, &[("x", Type::Number)], &bitmaps)?;
-        let mut memory = formula.memory(vec![Value::Number([3.0; LANES])]);
-        Ok(formula.eval(&mut memory)[0].r)
+        let mut memory = formula.memory(vec![Value::Number(Values::Same(3.0))]);
+        Ok(formula.eval(&mut memory).lanes()[0].r)
     }
 
     #[test]

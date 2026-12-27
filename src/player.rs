@@ -6,7 +6,7 @@ use rgb::RGB8;
 
 use crate::{
     animation::{Animation, Ease, KeyValue, Param},
-    formula::{self, Formula, LANES, Type, Value},
+    formula::{self, Formula, LANES, Type, Value, Values},
     layout::Layout,
     runtime,
 };
@@ -14,6 +14,9 @@ use crate::{
 pub const FRAME_MS: u32 = 20;
 const MAX_DURATION_MS: u32 = 60_000;
 const MAX_TARGET_FPS: u32 = 1000;
+
+/// The side of the square of LEDs that is computed at once.
+const BLOCK: usize = LANES.isqrt();
 
 /// The first three differ per LED.
 pub const VARIABLES: [(&str, Type); 8] = [
@@ -38,6 +41,8 @@ pub struct Player {
     pub duration_ms: u32,
     pub formula: Formula,
     pub params: Vec<(String, Track)>,
+    /// LEDs that are computed together are close to each other, so they rarely need both branches of an `if`.
+    order: Vec<usize>,
 }
 
 pub enum Track {
@@ -80,6 +85,7 @@ impl Player {
         let formula = Formula::compile(&animation.code, &variables, &animation.bitmaps)
             .map_err(|error| format!("code: {error}"))?;
         Ok(Self {
+            order: order(&layout),
             layout,
             duration_ms,
             formula,
@@ -89,7 +95,7 @@ impl Player {
 
     pub fn frame(&self, t_ms: u32) -> Vec<RGB8> {
         let t_ms = (t_ms % self.duration_ms) as f32;
-        let number = |value: f32| Value::Number([value; LANES]);
+        let number = |value: f32| Value::Number(Values::Same(value));
         let mut variables = vec![
             number(0.0),
             number(0.0),
@@ -104,19 +110,27 @@ impl Player {
         let mut memory = self.formula.memory(variables);
 
         let mut leds = vec![RGB8::default(); self.layout.leds];
-        for (chunk, leds) in leds.chunks_mut(LANES).enumerate() {
+        for chunk in self.order.chunks(LANES) {
             // The last chunk repeats its last LED to fill all lanes.
-            let index: [usize; LANES] = from_fn(|lane| chunk * LANES + lane.min(leds.len() - 1));
+            let index: [usize; LANES] = from_fn(|lane| chunk[lane.min(chunk.len() - 1)]);
             let position = index.map(|led| self.layout.position(led));
-            memory[0] = Value::Number(position.map(|[x, _]| x));
-            memory[1] = Value::Number(position.map(|[_, y]| y));
-            memory[2] = Value::Number(index.map(|led| led as f32));
-            for (led, color) in leds.iter_mut().zip(self.formula.eval(&mut memory)) {
-                *led = color.to_rgb8();
+            memory[0] = Value::Number(Values::each(|lane| position[lane][0]));
+            memory[1] = Value::Number(Values::each(|lane| position[lane][1]));
+            memory[2] = Value::Number(Values::each(|lane| index[lane] as f32));
+            for (&led, color) in chunk.iter().zip(&*self.formula.eval(&mut memory).lanes()) {
+                leds[led] = color.to_rgb8();
             }
         }
         leds
     }
+}
+
+fn order(layout: &Layout) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..layout.leds).collect();
+    if layout.positions.is_none() {
+        order.sort_by_key(|led| (led / layout.width / BLOCK, led % layout.width / BLOCK));
+    }
+    order
 }
 
 impl Track {
@@ -174,8 +188,8 @@ impl Track {
 
     fn at(&self, t_ms: f32) -> Value {
         match self {
-            Track::Number(keys) => Value::Number([runtime::keyed(t_ms, keys); LANES]),
-            Track::Color(keys) => Value::Color([runtime::keyed(t_ms, keys); LANES]),
+            Track::Number(keys) => Value::Number(Values::Same(runtime::keyed(t_ms, keys))),
+            Track::Color(keys) => Value::Color(Values::Same(runtime::keyed(t_ms, keys))),
         }
     }
 }

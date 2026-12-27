@@ -1,0 +1,3 @@
+# Exports draw every LED on the CPU, which takes a third less time with all of its instructions.
+[build]
+rustflags = ["-Ctarget-cpu=native"]
