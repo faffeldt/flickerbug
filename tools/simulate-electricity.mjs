@@ -14,7 +14,7 @@ const LEDS = 33;
 const DETAIL = 3; // Cells of the simulation per LED.
 const SIZE = LEDS * DETAIL;
 const EDGES = [0, 2, 1, 3, 2, 0, 3, 1]; // Where each strike starts: top, right, bottom or left.
-const BRANCHING = 1.7; // Lower values branch more.
+const BRANCHING = 1.5; // Lower values branch more.
 const SWEEPS = 24;
 
 function generator(seed) {
