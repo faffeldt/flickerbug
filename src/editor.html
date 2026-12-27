@@ -54,7 +54,7 @@
   .choice button { border-radius: 0; }
   .choice button:first-child { border-radius: 5px 0 0 5px; }
   .choice button:last-child { border-radius: 0 5px 5px 0; margin-left: -1px; }
-  .choice [aria-pressed=true] { position: relative; border-color: var(--accent); color: var(--accent); }
+  [aria-pressed=true] { position: relative; border-color: var(--accent); color: var(--accent); }
   #stage { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
   #stage { overflow: clip; overflow-clip-margin: 4px; } /* Room for the divider. */
   #stage .row, #timeline-head .row { flex-wrap: wrap; }
@@ -170,6 +170,13 @@
       <button id="use-chip" aria-pressed="false">Emulated ESP32-C3</button>
     </div>
   </div>
+  <div id="effects" class="row title-row" role="group" aria-labelledby="effects-label">
+    <label id="effects-label">Effects</label>
+    <button value="square">Square pixels</button>
+    <button value="round">Round pixels</button>
+    <button value="glow">Glow</button>
+    <button value="diffuser" title="Semitransparent plastic in front of the LEDs">Diffuser</button>
+  </div>
   <span class="caption" hidden>Arranged</span>
   <div id="view"><canvas id="leds"></canvas></div>
   <span class="caption" hidden>Straight, in the order of the data line</span>
@@ -259,6 +266,7 @@ let updateControls = [];
 let chip = null; // The worker with the emulated chip, if it is the one that draws.
 let chipColors = null;
 let isFlashing = false;
+const effects = Object.fromEntries((localStorage.getItem("effects") ?? "round").split(" ").map((key) => [key, true]));
 
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 const isColor = (param) => typeof param.keys[0].value === "string";
@@ -771,7 +779,7 @@ function draw() {
     params[`param_${title.replaceAll("_", "U")}`] = valueAt(param, at());
   }
   const colors = chip && (chipColors?.length === scene.leds * 4 ? chipColors : new Uint8Array(scene.leds * 4));
-  const frame = { t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led, colors };
+  const frame = { t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led, colors, effects };
   const [color] = panes.map(({ view, shown }) => shown && view?.draw({ ...frame, shown }));
   if (!color) return;
   const [x, y] = scene.positions?.[led] ?? [led % scene.width, Math.floor(led / scene.width)];
@@ -926,6 +934,15 @@ resizable({
   keys: { ArrowUp: 2, ArrowDown: -2 },
 });
 
+for (const button of $("effects").querySelectorAll("button")) {
+  button.ariaPressed = Boolean(effects[button.value]);
+  button.onclick = () => {
+    effects[button.value] = !effects[button.value];
+    button.ariaPressed = effects[button.value];
+    localStorage.setItem("effects", Object.keys(effects).filter((key) => effects[key]).join(" "));
+    stale = true;
+  };
+}
 $("use-gpu").onclick = () => useChip(false);
 $("use-chip").onclick = () => useChip(true);
 document.onvisibilitychange = () => chip?.postMessage({ playing: isChipPlaying() });

@@ -40,6 +40,8 @@ Changes by the agent show up in the open editor at once, and Undo also reverts t
 
 The left half of the editor has tabs for the code, the bitmaps and the device it runs on.
 The right half shows the preview, with the params and their keyframes below it.
+Square pixels, round pixels, glow and a diffuser change how the preview looks, in any combination.
+They stay in your browser and do not affect exports.
 
 ## How an animation works
 
