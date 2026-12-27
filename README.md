@@ -6,7 +6,7 @@ An editor for LED panel and strip animations that you and your coding agent use 
 
 You adjust code, params and keyframes in the browser.
 Your local agent does the same over MCP and can render the animation to look at its own work.
-The result exports as plain `no_std` Rust, MP4, WebM or GIF.
+The result exports as plain `no_std` Rust, MP4, WebM, GIF or lossless MKV.
 
 ## Start
 
@@ -104,6 +104,9 @@ Pick a format under Export.
 Exports run one after the other in the background, and the bar at the top shows their progress and cancels them.
 Each contains the animation as it was when you started it, and downloads once it is done.
 They are gone when flickerbug stops.
+
+MKV is lossless: it keeps the exact colour of every pixel, but gets large.
+It uses the codec FFV1, which VLC, mpv and ffmpeg play, but browsers do not.
 
 You can also get the file directly:
 

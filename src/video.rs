@@ -29,6 +29,8 @@ pub enum Format {
     Gif,
     Webm,
     Mp4,
+    /// Lossless.
+    Mkv,
 }
 
 impl Format {
@@ -37,6 +39,7 @@ impl Format {
             Format::Gif => "gif",
             Format::Webm => "webm",
             Format::Mp4 => "mp4",
+            Format::Mkv => "mkv",
         }
     }
 
@@ -45,6 +48,14 @@ impl Format {
             Format::Gif => "image/gif",
             Format::Webm => "video/webm",
             Format::Mp4 => "video/mp4",
+            Format::Mkv => "video/x-matroska",
+        }
+    }
+
+    fn muxer(self) -> &'static str {
+        match self {
+            Format::Mkv => "matroska",
+            _ => self.extension(),
         }
     }
 
@@ -52,7 +63,7 @@ impl Format {
     fn size(self) -> usize {
         match self {
             Format::Gif => 640,
-            Format::Webm | Format::Mp4 => 1280,
+            Format::Webm | Format::Mp4 | Format::Mkv => 1280,
         }
     }
 
@@ -90,6 +101,10 @@ impl Format {
                 "yuv420p",
                 "-movflags",
                 "+faststart",
+            ],
+            // Keeps all of RGB, which H.264 in MP4 only does in a variant that few programs play.
+            Format::Mkv => &[
+                "-c:v", "ffv1", "-level", "3", "-slices", "16", "-pix_fmt", "bgr0",
             ],
         }
     }
@@ -132,7 +147,7 @@ pub fn encode(
         .args(["-s", &format!("{width}x{height}")])
         .args(["-r", &(1000 / FRAME_MS).to_string(), "-i", "-"])
         .args(format.encoder())
-        .args(["-f", format.extension()])
+        .args(["-f", format.muxer()])
         .arg(path)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

@@ -201,7 +201,7 @@ impl Export {
     }
 }
 
-/// Videos can be too large for a /tmp in memory.
+/// Lossless videos are too large for a /tmp in memory.
 fn dir() -> Result<PathBuf, String> {
     Ok(cache_dir()?.join("flickerbug").join("exports"))
 }
