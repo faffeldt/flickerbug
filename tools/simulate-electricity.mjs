@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const FILE = new URL("../animations/electricity.toml", import.meta.url);
 const LEDS = 33;
-const EDGES = [0, 2, 1, 3, 2, 0, 3, 1]; // Where each strike starts: top, right, bottom or left.
+const EDGES = [0, 2, 1, 3, 2, 0, 3, 1, 0, 3, 2, 1]; // Where each strike starts: top, right, bottom or left.
 const BRANCHING = 1.5; // Lower values branch more.
 const SWEEPS = 24;
 
@@ -79,48 +79,27 @@ function grow(random) {
   return cells;
 }
 
-/** What each LED shows, all values 0..1: when the discharge arrives, how bright it creeps and how bright it flashes. */
+/** What each LED shows: when the discharge arrives, how bright it creeps (both 0..1) and if it is on the direct way. */
 function strike(edge, seed) {
   const cells = grow(generator(seed));
-  const end = cells.at(-1).time;
   const carried = cells.map(() => 1); // The current of a cell feeds everything that grew out of it.
   for (let i = cells.length - 1; i > 0; i--) carried[cells[i].parent] += carried[i];
-  const isTrunk = cells.map(() => false);
-  for (let i = cells.length - 1; i >= 0; i = cells[i].parent) isTrunk[i] = true;
-
-  const lights = cells.map(({ x, y, time }, i) => {
-    const current = Math.min(1, carried[i] / 40);
+  const leds = Array.from({ length: LEDS * LEDS }, () => ({ arrival: 0, creep: 0, direct: 0 }));
+  const places = cells.map(({ x, y }) => {
     const [column, row] = [
       [x, y],
       [LEDS - 1 - y, x],
       [LEDS - 1 - x, LEDS - 1 - y],
       [y, LEDS - 1 - x],
     ][edge];
-    return {
-      column,
-      row,
-      time: time / end,
-      creep: 0.25 + 0.75 * current ** 0.5,
-      flash: isTrunk[i] ? 1 : 0.08 + 0.25 * current ** 0.5,
-    };
+    return row * LEDS + column;
   });
-
-  return Array.from({ length: LEDS * LEDS }, (_, led) => {
-    let [creep, flash, near, arrival] = [0, 0, 0, 0];
-    for (const light of lights) {
-      const squared = (light.column - (led % LEDS)) ** 2 + (light.row - Math.floor(led / LEDS)) ** 2;
-      // A channel is exactly one LED wide to look sharp, only the flash lights up the air around it a little.
-      if (squared === 0) {
-        creep += light.creep;
-        flash += light.flash;
-      }
-      flash += (light.flash * 0.03) / (1 + squared) ** 1.3;
-      const weight = 1 / (0.02 + squared) ** 3;
-      near += weight;
-      arrival += weight * light.time;
-    }
-    return { arrival: arrival / near, creep: Math.min(1, creep), flash: Math.min(1, flash) };
+  cells.forEach(({ time }, i) => {
+    const current = Math.min(1, carried[i] / 40);
+    leds[places[i]] = { arrival: time / cells.at(-1).time, creep: 0.3 + 0.7 * current ** 0.5, direct: 0 };
   });
+  for (let i = cells.length - 1; i >= 0; i = cells[i].parent) leds[places[i]].direct = 1;
+  return leds;
 }
 
 /** Splits numbers into one picture per bit, all strikes next to each other. */
@@ -141,9 +120,9 @@ function bitmaps(name, strikes, bits, number) {
 const strikes = EDGES.map((edge, i) => strike(edge, i + 1));
 const pictures = [
   ...bitmaps("arrival", strikes, 6, ({ arrival }) => arrival),
-  // The formula squares these, so that dark steps are as fine as the eye needs them.
+  // The formula squares this. Lit LEDs have at least 8, so creep_8 alone tells which ones are.
   ...bitmaps("creep", strikes, 4, ({ creep }) => Math.sqrt(creep)),
-  ...bitmaps("flash", strikes, 4, ({ flash }) => Math.sqrt(flash)),
+  ...bitmaps("direct", strikes, 1, ({ direct }) => direct),
 ];
 const [animation] = readFileSync(FILE, "utf8").split("\n[bitmaps]\n");
 writeFileSync(FILE, `${animation}\n[bitmaps]\n${pictures.join("")}`);
