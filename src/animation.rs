@@ -109,7 +109,81 @@ impl Animation {
         toml::from_str(text).map_err(|error| error.to_string())
     }
 
+    /// Writes the file as a person would, with points and keys on one line each.
+    /// Names need no quotes, `Player::new` only accepts plain ones.
     pub fn to_toml(&self) -> String {
-        toml::to_string_pretty(self).expect("animations are always valid TOML")
+        let Self {
+            width,
+            height,
+            duration_ms,
+            code,
+            strips,
+            params,
+            bitmaps,
+        } = self;
+        let mut text = format!(
+            "width = {width}\nheight = {height}\nduration_ms = {duration_ms}\ncode = {}\n",
+            multiline(code)
+        );
+        for Strip { leds, path } in strips {
+            let path = list(path, "    ", MAX_LINE);
+            text += &format!("\n[[strips]]\nleds = {leds}\npath = {path}\n");
+        }
+        for (name, Param { min, max, keys }) in params {
+            text += &format!("\n[params.{name}]\n");
+            for (limit, value) in [("min", min), ("max", max)] {
+                if let Some(value) = value {
+                    text += &format!("{limit} = {}\n", inline(value));
+                }
+            }
+            text += &format!("keys = {}\n", list(keys, "  ", 0));
+        }
+        if !bitmaps.is_empty() {
+            text += "\n[bitmaps]\n";
+        }
+        for (name, rows) in bitmaps {
+            text += &format!("{name} = {}\n", multiline(rows));
+        }
+        text
     }
+}
+
+const MAX_LINE: usize = 120;
+
+fn inline(value: &(impl Serialize + ?Sized)) -> String {
+    let mut text = String::new();
+    value
+        .serialize(toml::ser::ValueSerializer::new(&mut text))
+        .expect("animations are always valid TOML");
+    text
+}
+
+fn multiline(text: &str) -> String {
+    let is_literal = |c: char| c == '\n' || c == '\t' || !c.is_control();
+    if text.contains('\n') && !text.contains("'''") && text.chars().all(is_literal) {
+        format!("'''\n{text}'''")
+    } else {
+        inline(text)
+    }
+}
+
+/// Fills lines up to `width`, but puts at least one item on each.
+fn list(items: &[impl Serialize], indent: &str, width: usize) -> String {
+    let items: Vec<String> = items.iter().map(|item| inline(item)).collect();
+    let line = format!("[{}]", items.join(", "));
+    if items.len() <= 1 || line.len() + "path = ".len() <= width {
+        return line;
+    }
+    let mut text = String::from("[");
+    let mut used = usize::MAX;
+    for item in items {
+        if used.saturating_add(item.len() + 2) > width {
+            text += &format!("\n{indent}{item},");
+            used = indent.len() + item.len() + 1;
+        } else {
+            text += &format!(" {item},");
+            used += item.len() + 2;
+        }
+    }
+    text + "\n]"
 }
