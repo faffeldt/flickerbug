@@ -1,0 +1,266 @@
+width = 1024
+height = 1024
+duration_ms = 12000
+code = '''
+// All sizes are in 1/1024 of the height, measured from the middle of the panel.
+let scale = 1024.0 / height;
+let across = (x - (width - 1.0) * 0.5) * scale;
+let down = (y - (height - 1.0) * 0.5) * scale;
+let radius = hypot(across, down);
+
+// Every 2 seconds lightning strikes: the leader races down, then the channel lights up twice.
+let strike_clock = progress * 6.0;
+let strike = floor(strike_clock);
+let strike_age = fract(strike_clock) * 2.0;
+let leader = strike_age / 0.12;
+let since_first = strike_age - 0.12;
+let since_second = strike_age - 0.4;
+let first = if since_first > 0.0 { exp(-since_first * 11.0) } else { 0.0 };
+let second = if since_second > 0.0 { 0.7 * exp(-since_second * 6.0) } else { 0.0 };
+let power = first + second;
+
+// It starts and ends at random places, on the left and on the right of the core in turn.
+let side = if strike % 2.0 == 0.0 { -1.0 } else { 1.0 };
+let strike_top = side * (120.0 + 300.0 * random(strike, 1.0, 1.0));
+let strike_bottom = side * (170.0 + 220.0 * random(strike, 2.0, 1.0));
+
+// Layer: clouds, only the lightning makes them bright
+let clouds = {
+    let turn_x = 0.6 * cos(progress * 6.2831855);
+    let turn_y = 0.6 * sin(progress * 6.2831855);
+    let coarse = noise(across * 0.005 + turn_x, down * 0.008 + turn_y, 1.0);
+    let middle = noise(across * 0.013 - turn_y, down * 0.02 + turn_x, 2.0);
+    let fine = noise(across * 0.035 + turn_y, down * 0.05 + turn_x, 3.0);
+    let cloud = coarse * 0.55 + middle * 0.3 + fine * 0.15;
+    let dense = cloud * cloud * (1.3 - 0.0009 * (down + 512.0));
+    let near = 1.0 / (1.0 + abs(across - strike_top) * 0.004);
+    cloud_color * (dense * (0.25 + 5.0 * flash_brightness * power * near))
+};
+
+// Layer: lightning, a jagged line from the top to the bottom.
+// Four sizes of zigzag add up. Their slope turns the sideways distance into the distance to the line.
+let lightning = if strike_age < 1.6 {
+    let along = down + 512.0;
+    let part = along / 1024.0;
+    let step_a = floor(along / 170.0);
+    let step_b = floor(along / 61.0);
+    let step_c = floor(along / 23.0);
+    let step_d = floor(along / 9.0);
+    let from_a = random(step_a, strike, 11.0) - 0.5;
+    let from_b = random(step_b, strike, 12.0) - 0.5;
+    let from_c = random(step_c, strike, 13.0) - 0.5;
+    let from_d = random(step_d, strike, 14.0) - 0.5;
+    let rise_a = random(step_a + 1.0, strike, 11.0) - 0.5 - from_a;
+    let rise_b = random(step_b + 1.0, strike, 12.0) - 0.5 - from_b;
+    let rise_c = random(step_c + 1.0, strike, 13.0) - 0.5 - from_c;
+    let rise_d = random(step_d + 1.0, strike, 14.0) - 0.5 - from_d;
+    let zigzag = 150.0 * (from_a + rise_a * (along / 170.0 - step_a))
+        + 62.0 * (from_b + rise_b * (along / 61.0 - step_b))
+        + 26.0 * (from_c + rise_c * (along / 23.0 - step_c))
+        + 9.0 * (from_d + rise_d * (along / 9.0 - step_d));
+    let anchored = min(1.0, 6.0 * (1.0 - part));
+    let slope = (strike_bottom - strike_top) / 1024.0
+        + anchored * (rise_a * 0.88 + rise_b * 1.02 + rise_c * 1.13 + rise_d);
+    let off = across - lerp(strike_top, strike_bottom, part) - zigzag * anchored;
+    let trunk = abs(off) / sqrt(1.0 + slope * slope);
+    // The wide glow follows only the largest zigzag, the small ones would cut it into streaks.
+    let glow_x = off + anchored * (zigzag - 150.0 * (from_a + rise_a * (along / 170.0 - step_a)));
+
+    // Branches leave the trunk at the top of each tile and drift away from it, large and small ones.
+    let tile_a = floor(along / 290.0);
+    let gone_a = along - tile_a * 290.0;
+    let way_a = if random(tile_a, strike, 15.0) < 0.5 { -1.0 } else { 1.0 };
+    let lean_a = way_a * (0.45 + 0.6 * random(tile_a, strike, 16.0));
+    let wobble_a = (noise(along * 0.045, strike, 17.0) - 0.5) * min(gone_a, 60.0)
+        + (noise(along * 0.16, strike, 18.0) - 0.5) * min(gone_a, 22.0);
+    let bend_a = slope + lean_a;
+    let branch_a = abs(off - lean_a * gone_a - wobble_a) / sqrt(1.0 + bend_a * bend_a);
+    let fade_a = 1.0 - gone_a / 290.0;
+
+    let tile_b = floor((along + 60.0) / 130.0);
+    let gone_b = along + 60.0 - tile_b * 130.0;
+    let way_b = if random(tile_b, strike, 19.0) < 0.5 { -1.0 } else { 1.0 };
+    let lean_b = way_b * (0.6 + 0.8 * random(tile_b, strike, 20.0));
+    let wobble_b = (noise(along * 0.09, strike, 21.0) - 0.5) * min(gone_b, 36.0);
+    let bend_b = slope + lean_b;
+    let branch_b = abs(off - lean_b * gone_b - wobble_b) / sqrt(1.0 + bend_b * bend_b);
+    let fade_b = 1.0 - gone_b / 130.0;
+
+    let tip = clamp((leader - part) * 9.0, 0.0, 1.0);
+    let light = tip * max(power, 0.35 * exp(-since_first * since_first * 60.0));
+    let branch_light = light * (first + 0.3);
+    let wire = max(0.0, 1.0 - trunk / bolt_width)
+        + branch_light * fade_a * max(0.0, 1.0 - branch_a / (bolt_width * 0.7))
+        + branch_light * fade_b * max(0.0, 1.0 - branch_b / (bolt_width * 0.5));
+    let halo = 0.8 / (1.0 + trunk * trunk * trunk * 0.003) + 0.7 / (1.0 + glow_x * glow_x * 0.0009)
+        + branch_light * fade_a * 0.6 / (1.0 + branch_a * branch_a * 0.03)
+        + branch_light * fade_b * 0.4 / (1.0 + branch_b * branch_b * 0.05);
+    lightning_color * (light * halo) + rgb(1.0, 1.0, 1.0) * (light * 1.8 * wire)
+} else {
+    rgb(0.0, 0.0, 0.0)
+};
+
+// Layer: impact, sparks that spray up from where the lightning hits the ground and fall down again
+let impact = if since_first > 0.0 && since_first < 1.5 {
+    let from_x = across - strike_bottom;
+    let from_y = down - 505.0 - 520.0 * since_first * since_first;
+    let distance = hypot(from_x, from_y);
+    let turn = (atan2(from_y, from_x) / 6.2831855 + 0.5) * 90.0;
+    let spark = floor(turn);
+    let aside = abs(turn - spark - 0.2 - 0.6 * random(spark, strike, 33.0)) * distance * 0.0698;
+    let reach = (150.0 + 480.0 * random(spark, strike, 31.0)) * (1.0 - exp(-since_first * 3.0));
+    let behind = reach - distance;
+    let tail = 14.0 + 60.0 * exp(-since_first * 3.0);
+    let life = max(0.0, 1.0 - since_first / (0.6 + 0.9 * random(spark, strike, 32.0)));
+    let streak = if behind > 0.0 && behind < tail { 1.0 - behind / tail } else { 0.0 };
+    let ground = hypot(from_x, down - 512.0);
+    spark_color * (2.2 * life * streak * max(0.0, 1.0 - aside / 3.0))
+        + lightning_color * (1.5 * power / (1.0 + ground * ground * 0.0006))
+} else {
+    rgb(0.0, 0.0, 0.0)
+};
+
+// Layer: arcs that lash out from the core, each within its own slice of the circle
+let arcs = if radius > 30.0 && radius < 500.0 {
+    let count = floor(arc_count);
+    let turn = (atan2(down, across) / 6.2831855 + 0.5) * count;
+    let slice = floor(turn) % count;
+    let strikes = floor(arc_rate) * 12.0;
+    let clock = progress * strikes + random(slice, 0.0, 41.0);
+    let arc = floor(clock) % strikes;
+    let age = fract(clock);
+    let shiver = arc * 5.0 + floor(age * 5.0);
+    let lean = (random(slice, arc, 42.0) - 0.5) * 0.4;
+    let angle = (turn - floor(turn) - 0.5 - lean) * 6.2831855 / count;
+    let along = radius * cos(angle);
+    let off = radius * sin(angle);
+
+    let step_a = floor(along / 83.0);
+    let step_b = floor(along / 31.0);
+    let step_c = floor(along / 11.0);
+    let from_a = random(step_a, arc, slice + 50.0) - 0.5;
+    let from_b = random(step_b, shiver, slice + 80.0) - 0.5;
+    let from_c = random(step_c, shiver, slice + 110.0) - 0.5;
+    let rise_a = random(step_a + 1.0, arc, slice + 50.0) - 0.5 - from_a;
+    let rise_b = random(step_b + 1.0, shiver, slice + 80.0) - 0.5 - from_b;
+    let rise_c = random(step_c + 1.0, shiver, slice + 110.0) - 0.5 - from_c;
+    let loose = clamp((along - 50.0) * 0.008, 0.0, 1.0);
+    let zigzag = 76.0 * (from_a + rise_a * (along / 83.0 - step_a))
+        + 30.0 * (from_b + rise_b * (along / 31.0 - step_b))
+        + 10.0 * (from_c + rise_c * (along / 11.0 - step_c));
+    let slope = loose * (rise_a * 0.92 + rise_b * 0.97 + rise_c * 0.91);
+    let line = off - zigzag * loose;
+    let trunk = abs(line) / sqrt(1.0 + slope * slope);
+    let glow_x = line + loose * (zigzag - 76.0 * (from_a + rise_a * (along / 83.0 - step_a)));
+
+    let fork_at = 110.0 + 130.0 * random(slice, arc, 43.0);
+    let gone = max(0.0, along - fork_at);
+    let fork_lean = if random(slice, arc, 44.0) < 0.5 { -0.35 } else { 0.35 };
+    let fork_wobble = (noise(along * 0.07, shiver, slice) - 0.5) * min(gone, 30.0);
+    let fork_bend = slope + fork_lean;
+    let fork = if gone > 0.0 {
+        abs(line - fork_lean * gone - fork_wobble) / sqrt(1.0 + fork_bend * fork_bend)
+    } else {
+        1000.0
+    };
+
+    let length = 170.0 + 310.0 * random(slice, arc, 45.0);
+    let taper = clamp((length - along) * 0.012, 0.0, 1.0);
+    let fork_taper = 0.7 * clamp((length * 0.85 - along) * 0.012, 0.0, 1.0);
+    let border = clamp((0.5 - abs(turn - floor(turn) - 0.5)) * 8.0, 0.0, 1.0);
+    let flicker = 0.7 + 0.3 * random(shiver, slice, 46.0);
+    let light = border * flicker * min(1.0, 3.0 * (1.0 - age)) * arc_brightness;
+    let wire = taper * max(0.0, 1.0 - trunk * 0.4) + fork_taper * max(0.0, 1.0 - fork * 0.55);
+    let halo = taper * (0.7 / (1.0 + trunk * trunk * trunk * 0.01) + 0.45 / (1.0 + glow_x * glow_x * 0.004))
+        + fork_taper * 0.7 / (1.0 + fork * fork * fork * 0.02);
+    arc_color * (light * halo) + rgb(0.9, 0.95, 1.0) * (light * 1.4 * wire)
+} else {
+    rgb(0.0, 0.0, 0.0)
+};
+
+// Layer: core, a boiling ball of plasma that swells when the lightning strikes
+let core = {
+    let boil = noise(across * 0.06, down * 0.06, progress * 96.0) * (1.0 - progress)
+        + noise(across * 0.06, down * 0.06, progress * 96.0 - 96.0) * progress;
+    let size = 38.0 + 14.0 * boil + 14.0 * power;
+    let ball = 1.0 - smoothstep(size * 0.5, size, radius);
+    let shine = 1.0 / (1.0 + radius * radius * 0.0006);
+    arc_color * (shine * (0.9 + 0.7 * power)) + rgb(1.0, 1.0, 1.0) * (ball * (0.5 + 0.6 * boil))
+};
+
+// Layer: short circuits, small flashes with a handful of sparks that differ in speed and life, one per cell of 256
+let shorts = {
+    let cell_x = floor((across + 2048.0) / 256.0);
+    let cell_y = floor((down + 512.0) / 256.0);
+    let clock = progress * 12.0 + random(cell_x, cell_y, 61.0);
+    let short = floor(clock) % 12.0;
+    let age = fract(clock);
+    let seed = short + 12.0 * cell_y;
+    if random(cell_x, seed, 62.0) < short_circuits && age < 0.8 {
+        let from_x = across + 2048.0 - (cell_x + 0.4 + 0.2 * random(cell_x, seed, 63.0)) * 256.0;
+        let from_y = down + 512.0 - (cell_y + 0.35 + 0.2 * random(cell_x, seed, 64.0)) * 256.0;
+        let fallen = from_y - 60.0 * age * age;
+        let distance = hypot(from_x, fallen);
+        let turn = (atan2(fallen, from_x) / 6.2831855 + 0.5) * 17.0;
+        let spark = floor(turn);
+        let aside = abs(turn - spark - 0.15 - 0.7 * random(spark, seed, cell_x + 95.0)) * distance * 0.3696;
+        let speed = random(spark, seed, cell_x + 65.0);
+        let reach = (speed * speed * 95.0) * (1.0 - exp(-age * 6.0));
+        let behind = reach - distance;
+        let tail = 4.0 + 34.0 * speed * exp(-age * 5.0);
+        let streak = if behind > 0.0 && behind < tail { 1.0 - behind / tail } else { 0.0 };
+        let life = max(0.0, 1.0 - age / (0.25 + 0.55 * random(spark, seed, cell_x + 125.0)));
+        let squared = from_x * from_x + from_y * from_y;
+        let pop = exp(-age * 14.0) * max(0.0, 1.0 - squared / 8100.0);
+        spark_color * (2.0 * life * streak * max(0.0, 1.0 - aside / 2.5))
+            + arc_color * (pop / (1.0 + squared * 0.002))
+            + rgb(1.0, 1.0, 1.0) * (1.5 * pop / (1.0 + squared * 0.02))
+    } else {
+        rgb(0.0, 0.0, 0.0)
+    }
+};
+
+clouds + lightning + impact + arcs + core + shorts
+'''
+
+[params.lightning_color]
+keys = [{ at_ms = 0, value = "#8468ff" }]
+
+[params.arc_color]
+keys = [{ at_ms = 0, value = "#2070ff" }]
+
+[params.spark_color]
+keys = [{ at_ms = 0, value = "#ffb050" }]
+
+[params.cloud_color]
+keys = [{ at_ms = 0, value = "#40388c" }]
+
+[params.flash_brightness]
+min = 0.0
+max = 1.0
+keys = [{ at_ms = 0, value = 0.4 }]
+
+[params.bolt_width]
+min = 2.0
+max = 16.0
+keys = [{ at_ms = 0, value = 6.0 }]
+
+[params.arc_count]
+min = 3.0
+max = 14.0
+keys = [{ at_ms = 0, value = 9.0 }]
+
+[params.arc_rate]
+min = 1.0
+max = 8.0
+keys = [{ at_ms = 0, value = 3.0 }]
+
+[params.arc_brightness]
+min = 0.0
+max = 1.5
+keys = [{ at_ms = 0, value = 1.0 }]
+
+[params.short_circuits]
+min = 0.0
+max = 1.0
+keys = [{ at_ms = 0, value = 0.35 }]
