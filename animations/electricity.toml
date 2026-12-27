@@ -1,12 +1,12 @@
 width = 33
 height = 33
-duration_ms = 20000
+duration_ms = 13600
 target_fps = 30
 code = '''
 // The bitmaps hold 8 simulated discharges next to each other, tools/simulate-electricity.mjs makes them.
 // Each number is split into bits, one bitmap per bit.
 let strike = floor(progress * 8.0);
-let age = fract(progress * 8.0) * 2.5;
+let age = fract(progress * 8.0) * 1.7;
 let column = x + strike * 33.0;
 
 // After creeping to the other side the circuit is closed: a flash, a weaker second one, then the channel cools down.
@@ -42,26 +42,35 @@ if since < 0.0 {
         rgb(0.0, 0.0, 0.0)
     }
 } else {
-    // Layer: flash, the direct way glows white, side branches and the air around it take the colour
+    // Layer: flash, the direct way is the brightest, side branches and the air around it are dimmer
     let level = flash_8(column, y) * 8.0
         + flash_4(column, y) * 4.0
         + flash_2(column, y) * 2.0
         + flash_1(column, y);
     let light = level * level * (1.0 / 225.0) * pulse;
-    channel_color * (light * 1.6) + core_color * (light * light)
+    channel_color * (light * 1.6) + core_color * (light * light * 0.25)
 }
 '''
 
 [params.channel_color]
-keys = [{ at_ms = 0, value = "#4a50ff" }]
+keys = [
+  { at_ms = 0, value = "#ff5e2c", ease = "hold" },
+  { at_ms = 1700, value = "#1c0eff", ease = "hold" },
+  { at_ms = 3400, value = "#ff3094", ease = "hold" },
+  { at_ms = 5100, value = "#43cdff", ease = "hold" },
+  { at_ms = 6800, value = "#26ff22", ease = "hold" },
+  { at_ms = 8500, value = "#a31aff", ease = "hold" },
+  { at_ms = 10200, value = "#f6ff38", ease = "hold" },
+  { at_ms = 11900, value = "#42ffa0", ease = "hold" },
+]
 
 [params.core_color]
 keys = [{ at_ms = 0, value = "#e0e8ff" }]
 
 [params.creep_seconds]
-min = 0.6
-max = 2.0
-keys = [{ at_ms = 0, value = 1.6 }]
+min = 0.3
+max = 1.0
+keys = [{ at_ms = 0, value = 0.8 }]
 
 [params.creep_brightness]
 min = 0.1
