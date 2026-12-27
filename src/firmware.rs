@@ -1,14 +1,19 @@
-//! Compiles an animation to a flash image for the ESP32-C3.
+//! Compiles an animation to a flash image for the ESP32-C3, and finds out which code comes from which line.
 
 use std::{
     env,
+    error::Error,
     fs::{self, File},
     io::{self, ErrorKind},
-    path::PathBuf,
+    ops::Range,
+    path::{Path, PathBuf},
     process::Command,
 };
 
-use crate::{animation::Animation, export};
+use addr2line::Loader;
+use serde::Serialize;
+
+use crate::{animation::Animation, export, formula::FUNCTIONS, player::Player};
 
 const TARGET: &str = "riscv32imc-unknown-none-elf";
 const FLASH_SIZE: usize = 4 << 20;
@@ -21,7 +26,53 @@ const FILES: [(&str, &str); 4] = [
     ("main.rs", include_str!("firmware/main.rs")),
 ];
 
+/// What the profiler in the browser needs.
+#[derive(Serialize)]
+pub struct Profiled {
+    image: Vec<u8>,
+    leds: usize,
+    duration_ms: u32,
+    /// The lines of the exported module, and which of them are the formula, counted from 0.
+    source: Vec<String>,
+    formula: Range<usize>,
+    places: Vec<Place>,
+}
+
+/// What the code from an address on belongs to: the line in the exported `render`, 0 if the compiler does not know it,
+/// or `None` outside of `render`. Then the function that runs there, if it is one of the formula or for floats.
+#[derive(Serialize)]
+struct Place(u64, Option<u32>, Option<String>);
+
+struct Compiled {
+    elf: PathBuf,
+    module: String,
+    /// Nobody else builds while this is open.
+    _lock: File,
+}
+
 pub fn build(name: &str, animation: &Animation) -> Result<Vec<u8>, String> {
+    compile(name, animation)?.image()
+}
+
+pub fn profiled(name: &str, animation: &Animation) -> Result<Profiled, String> {
+    let compiled = compile(name, animation)?;
+    let source: Vec<String> = compiled.module.lines().map(String::from).collect();
+    let after_formula = source
+        .iter()
+        .position(|line| line.trim() == "*led = color.to_rgb8();")
+        .and_then(|line| line.checked_sub(1))
+        .ok_or("the export has an unexpected form")?;
+    Ok(Profiled {
+        image: compiled.image()?,
+        leds: Player::new(animation)?.layout.leds,
+        duration_ms: animation.duration_ms,
+        formula: after_formula - animation.code.trim().lines().count()..after_formula,
+        source,
+        places: places(&compiled.elf).map_err(|error| format!("no line numbers: {error}"))?,
+    })
+}
+
+fn compile(name: &str, animation: &Animation) -> Result<Compiled, String> {
     let module = export::to_rust(name, animation)?;
     let failed = |error: io::Error| format!("the firmware could not be built: {error}");
 
@@ -49,8 +100,68 @@ pub fn build(name: &str, animation: &Animation) -> Result<Vec<u8>, String> {
     if !output.status.success() {
         return Err(explain(&String::from_utf8_lossy(&output.stderr)));
     }
-    let elf = fs::read(dir.join("target").join(TARGET).join("release/firmware")).map_err(failed)?;
-    flash_image(&elf).ok_or_else(|| "the linker wrote an unexpected file".into())
+    Ok(Compiled {
+        elf: dir.join("target").join(TARGET).join("release/firmware"),
+        module,
+        _lock: lock,
+    })
+}
+
+impl Compiled {
+    fn image(&self) -> Result<Vec<u8>, String> {
+        let elf = fs::read(&self.elf)
+            .map_err(|error| format!("the firmware could not be read: {error}"))?;
+        flash_image(&elf).ok_or_else(|| "the linker wrote an unexpected file".into())
+    }
+}
+
+/// Neighbours with the same place are only listed once.
+fn places(elf: &Path) -> Result<Vec<Place>, Box<dyn Error>> {
+    const SHORTEST_INSTRUCTION: usize = 2;
+    let loader = Loader::new(elf)?;
+    let code = loader
+        .get_section_range(b".text")
+        .ok_or("there is no code")?;
+    let mut places: Vec<Place> = Vec::new();
+    for address in (code.begin..code.end).step_by(SHORTEST_INSTRUCTION) {
+        let (line, function) = place(&loader, address)?;
+        if !places
+            .last()
+            .is_some_and(|last| last.1 == line && last.2 == function)
+        {
+            places.push(Place(address, line, function));
+        }
+    }
+    Ok(places)
+}
+
+fn place(loader: &Loader, address: u64) -> Result<(Option<u32>, Option<String>), Box<dyn Error>> {
+    let mut line = None;
+    let mut function = None;
+    let mut frames = loader.find_frames(address)?;
+    // From the innermost inlined function to the one that really exists.
+    while let Some(frame) = frames.next()? {
+        let Some(name) = &frame.function else {
+            continue;
+        };
+        let name = name.demangle()?;
+        let name = name.rsplit("::").next().unwrap_or_default();
+        let location = frame.location.as_ref();
+        let is_animation = location
+            .and_then(|location| location.file)
+            .is_some_and(|file| file.ends_with("animation.rs"));
+        if name == "render" && is_animation {
+            line = Some(location.and_then(|location| location.line).unwrap_or(0));
+            break;
+        }
+        let is_known = name == "bitmap"
+            || name.starts_with("__")
+            || FUNCTIONS.iter().any(|function| function.name == name);
+        if is_known {
+            function = Some(name.to_string());
+        }
+    }
+    Ok((line, function))
 }
 
 fn cache_dir() -> Result<PathBuf, String> {
