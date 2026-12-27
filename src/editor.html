@@ -75,13 +75,22 @@
   #profile-panel h2 { padding-top: 6px; }
   #profile-verdict { font-size: 15px; }
   #profile-hint { color: var(--muted); }
+  #profile-budget { display: grid; grid-template-columns: auto minmax(0, 1fr) 4em; gap: 6px 10px; }
+  #profile-budget > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+  #profile-budget .share { text-align: right; font-variant-numeric: tabular-nums; }
+  .limit { background: var(--field); border-radius: 2px; }
+  .bar { height: 8px; background: var(--accent); border-radius: 2px; min-width: 1px; }
+  .over { color: var(--error); }
+  .over .bar { background: var(--error); }
+  #costs { flex: none; color: var(--muted); }
+  #costs summary { cursor: pointer; }
+  #cost-list { max-height: 30vh; overflow: auto; margin-top: 8px; }
   #profile-lines { display: grid; grid-template-columns: auto minmax(0, 1fr) 90px 3em; gap: 6px 10px; }
   #profile-lines > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
   #profile-lines code { overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 12px/1.4 ui-monospace, monospace; }
   #profile-lines small { display: block; color: var(--muted); }
   #profile-lines .number, #profile-lines .share { text-align: right; font-variant-numeric: tabular-nums; }
   #profile-lines .number { color: var(--muted); }
-  #profile-lines .bar { height: 8px; background: var(--accent); border-radius: 2px; min-width: 1px; }
   textarea { width: 100%; flex: 1; min-height: 0; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
   #bitmaps, #strips { display: flex; flex-direction: column; gap: 6px; }
   .strip { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 5px; background: var(--panel); }
@@ -144,6 +153,10 @@
   </div>
   <div role="tabpanel" id="code-panel" aria-labelledby="code-tab">
     <textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off"></textarea>
+    <details id="costs">
+      <summary id="cycles-per-led" title="An ESP32-C3 has this much time to compute one LED"></summary>
+      <dl id="cost-list" class="facts"></dl>
+    </details>
   </div>
   <div role="tabpanel" id="bitmaps-panel" aria-labelledby="bitmaps-tab" hidden>
     <form id="add-bitmap" class="row">
@@ -161,18 +174,24 @@
       <label id="size-label"></label>
       <input id="width" type="number" min="1" aria-label="Width"> × <input id="height" type="number" min="1" aria-label="Height">
     </div>
+    <div class="row">
+      <label for="target-fps" title="The frame rate you want on an ESP32-C3">Target</label>
+      <input id="target-fps" type="number" min="1" max="1000" placeholder="30"> fps
+    </div>
     <div id="strips"></div>
     <button id="add-strip">Add strip</button>
     <dl class="facts">
       <dt>LEDs</dt><dd id="led-count"></dd>
       <dt>Order</dt><dd id="led-order"></dd>
       <dt title="How fast one WS2812 data line can send all LEDs">Line limit</dt><dd id="line-limit"></dd>
+      <dt title="How many LEDs one WS2812 data line can send at the target">LEDs at target</dt><dd id="line-leds"></dd>
     </dl>
   </div>
   <div role="tabpanel" id="profile-panel" aria-labelledby="profile-tab" hidden>
     <p id="profile-verdict" role="status"></p>
     <div id="profile-result" style="display: contents" hidden>
       <p id="profile-hint"></p>
+      <div id="profile-budget"></div>
       <dl id="profile-facts" class="facts"></dl>
       <h2>CPU time per line of code</h2>
       <div id="profile-lines"></div>
@@ -251,6 +270,7 @@
   <form method="dialog" class="row"><button type="button" id="copy">Copy</button><button>Close</button></form>
 </dialog>
 <script type="module">
+import { budget, CYCLES_PER_MS, formatCount, formatFps, limits, lineMs } from "./chip/budget.js";
 import { createView } from "./view.js";
 
 const FRAME_MS = 20;
@@ -261,9 +281,6 @@ const MAX_PITCH = 40;
 const MAX_WIRE_PITCH = 20;
 const MAX_WIRE_HEIGHT = 0.2; // Of the window.
 const MAX_WIRE_SHARE = 0.3; // Of the preview.
-const LED_MS = 0.03; // Both as in the firmware: 24 bits of 1.25 µs, and the silence after a frame.
-const LATCH_MS = 0.3;
-const CYCLES_PER_MS = 160_000;
 const CPU_LIMITED = 0.98; // Share of the time in which the CPU works.
 const SMALLEST_SHARE = 0.01; // Of a line in the profile.
 
@@ -537,9 +554,6 @@ async function buildFirmware() {
 
 // Profile
 
-const lineMs = (leds) => leds * LED_MS + LATCH_MS;
-const formatFps = (fps) => `${fps.toFixed(fps < 10 ? 1 : 0)} fps`;
-
 // Profiles what is shown now while the tab is open, again if there was a change in the meantime.
 async function showProfile() {
   if ($("profile-panel").hidden || !scene || isProfiling || profiledScene === scene) return;
@@ -576,22 +590,28 @@ async function runProfile() {
   }
 }
 
-function renderProfile({ leds, source, formula }, result) {
+function renderProfile({ leds, source, formula, target_fps: targetFps }, result) {
   const { frameMs, busyCycles, softFloat, firmware, lines } = result;
   const busyMs = busyCycles / CYCLES_PER_MS;
   const isCpu = busyMs / frameMs > CPU_LIMITED;
-  const factor = busyMs / lineMs(leds);
-  const cycles = (value) => Math.round(value).toLocaleString("en");
+  const target = budget(leds, targetFps, result);
   const percent = (value) => `${Math.round(value / busyCycles * 100)} %`;
 
   $("profile-verdict").textContent = `${formatFps(1000 / frameMs)}, limited by the ${isCpu ? "CPU" : "data line"}`;
-  $("profile-hint").textContent = isCpu
-    ? `The code would have to be ${factor.toFixed(1)}× faster to reach the limit of the data line.`
-    : "Faster code does not help here, only fewer LEDs per data line.";
+  $("profile-hint").textContent = target.verdict;
+  $("profile-budget").replaceChildren(...[
+    ["CPU, average", target.cpuShare],
+    ["CPU, slowest frame", target.slowestShare],
+    ["Data line", target.lineShare],
+  ].map(([title, share]) => h("div", { className: share > 1 ? "over" : "" },
+    h("span", { textContent: title }),
+    h("div", { className: "limit" }, h("div", { className: "bar", style: { width: `${Math.min(share, 1) * 100}%` } })),
+    h("span", { className: "share", textContent: `${Math.round(share * 100)} %` }))));
   $("profile-facts").replaceChildren(...[
     ["CPU per frame", `${busyMs.toFixed(1)} ms, alone ${formatFps(1000 / busyMs)}`],
     ["Data line per frame", `${lineMs(leds).toFixed(1)} ms, alone ${formatFps(1000 / lineMs(leds))}`],
-    ["CPU per LED", `${cycles(busyCycles / leds)} cycles, ${cycles(lineMs(leds) * CYCLES_PER_MS / leds)} fit the data line`],
+    ["CPU per LED", `${formatCount(busyCycles / leds)} cycles, the target allows ${formatCount(target.cyclesPerLed)}`],
+    ["LEDs at target", `about ${formatCount(target.cpuLeds)} at this CPU cost, ${formatCount(target.lineLeds)} on the data line`],
     ["Missing floating point unit", `${percent(softFloat)} of the CPU time is spent on emulating one`],
   ].flatMap(([title, value]) => [h("dt", { textContent: title }), h("dd", { textContent: value })]));
 
@@ -795,6 +815,7 @@ function renderDevice() {
   $("add-strip").hidden = !hasStrips;
   $("width").value = doc.width;
   $("height").value = doc.height;
+  $("target-fps").value = doc.target_fps ?? "";
   $("led-order").textContent = hasStrips ? "strip by strip" : "row by row from the top left";
   showLedCount();
   $("strips").replaceChildren(...strips.map((strip, i) => {
@@ -824,6 +845,16 @@ function showLedCount() {
   const leds = doc.strips?.length ? doc.strips.reduce((sum, strip) => sum + strip.leds, 0) : doc.width * doc.height;
   $("led-count").textContent = leds.toLocaleString("en");
   $("line-limit").textContent = formatFps(1000 / lineMs(leds));
+  const { fps, lineLeds, lineShare, cyclesPerLed } = limits(leds, doc.target_fps);
+  $("line-leds").textContent = `${formatCount(lineLeds)} at most for ${fps} fps`;
+  $("line-leds").classList.toggle("over", lineShare > 1);
+  $("cycles-per-led").textContent = `CPU budget: ${formatCount(cyclesPerLed)} cycles per LED at ${fps} fps. What does that buy?`;
+}
+
+async function loadCosts() {
+  const costs = await (await fetch("/api/costs")).json();
+  $("cost-list").replaceChildren(...costs.flatMap(({ title, cycles }) =>
+    [h("dt", { textContent: title }), h("dd", { textContent: `~${formatCount(cycles)}` })]));
 }
 
 function addStrip() {
@@ -954,6 +985,7 @@ for (const [id, field] of [["width", "width"], ["height", "height"], ["duration"
     renderParams();
   };
 }
+$("target-fps").onchange = () => change(() => { doc.target_fps = Math.round($("target-fps").valueAsNumber) || null; });
 $("use-matrix").onclick = () => {
   if (!doc.strips?.length) return;
   change(() => { doc.strips = []; });
@@ -1130,6 +1162,7 @@ $("connect").onclick = () => showText(
 );
 $("copy").onclick = () => navigator.clipboard.writeText($("text").textContent);
 
+loadCosts();
 poll();
 requestAnimationFrame(tick);
 if (!panes[0].view) say("The preview needs WebGL 2, which this browser does not offer.");

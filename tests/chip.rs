@@ -2,7 +2,7 @@
 
 use std::{io::Write, process::Command};
 
-use flickerbug::{animation::Animation, firmware, player::Player};
+use flickerbug::{animation::Animation, chip, firmware, player::Player};
 use rgb::RGBA8;
 use serde_json::Value;
 
@@ -94,6 +94,34 @@ rgb(cheap, slow, 0.0)
         "line of the formula"
     );
     assert_eq!(slowest["functions"][0]["name"], "noise");
+}
+
+#[test]
+fn a_report_says_whether_the_target_is_reached() {
+    let report = |target_fps: u32| {
+        let toml = format!(
+            "width = 16\nheight = 16\nduration_ms = 1000\ntarget_fps = {target_fps}\n\
+             code = \"rgb(noise(x, y, t), 0.0, 0.0)\""
+        );
+        chip::measure("target", &Animation::from_toml(&toml).unwrap()).unwrap()
+    };
+    let reached = report(60);
+    assert!(
+        reached.starts_with("Holds the target of 60 fps"),
+        "{reached}"
+    );
+    assert!(
+        reached.contains("line 1: `rgb(noise(x, y, t), 0.0, 0.0)` (noise"),
+        "{reached}"
+    );
+
+    let missed = report(400);
+    assert!(
+        missed.starts_with("Misses the target of 400 fps"),
+        "{missed}"
+    );
+    assert!(missed.contains("at most 73 LEDs"), "{missed}");
+    assert!(missed.contains("faster in the slowest frame"), "{missed}");
 }
 
 #[test]

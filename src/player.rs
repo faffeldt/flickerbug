@@ -13,6 +13,7 @@ use crate::{
 
 pub const FRAME_MS: u32 = 20;
 const MAX_DURATION_MS: u32 = 60_000;
+const MAX_TARGET_FPS: u32 = 1000;
 
 /// The first three differ per LED.
 pub const VARIABLES: [(&str, Type); 8] = [
@@ -53,6 +54,12 @@ impl Player {
             return Err(format!(
                 "duration_ms must be between {FRAME_MS} and {MAX_DURATION_MS}"
             ));
+        }
+        if animation
+            .target_fps
+            .is_some_and(|fps| !(1..=MAX_TARGET_FPS).contains(&fps))
+        {
+            return Err(format!("target_fps must be between 1 and {MAX_TARGET_FPS}"));
         }
 
         let mut variables = VARIABLES.to_vec();

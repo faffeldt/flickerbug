@@ -32,6 +32,7 @@ pub struct Profiled {
     image: Vec<u8>,
     leds: usize,
     duration_ms: u32,
+    target_fps: Option<u32>,
     /// The lines of the exported module, and which of them are the formula, counted from 0.
     source: Vec<String>,
     formula: Range<usize>,
@@ -66,6 +67,7 @@ pub fn profiled(name: &str, animation: &Animation) -> Result<Profiled, String> {
         image: compiled.image()?,
         leds: Player::new(animation)?.layout.leds,
         duration_ms: animation.duration_ms,
+        target_fps: animation.target_fps,
         formula: after_formula - animation.code.trim().lines().count()..after_formula,
         source,
         places: places(&compiled.elf).map_err(|error| format!("no line numbers: {error}"))?,

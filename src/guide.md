@@ -73,6 +73,12 @@ keys = [{ at_ms = 0, value = "#ff8800" }]
   The LEDs are spread evenly from the first to the last point, corners in between are optional.
   Points use the same units as `x` and `y` and lie between 0 and `width - 1` or `height - 1`.
   For a ring, use many short lines and end one LED before the first point.
+- `target_fps` is the frame rate the person wants on an ESP32-C3 with one data line, 30 without it.
+  It goes below `duration_ms` and does not change how the animation looks. Plan for it before you write code:
+  - The data line sends an LED in 0.03 ms, so at most 1101 LEDs reach 30 fps and 545 reach 60 fps.
+  - The CPU has 160,000,000 / `target_fps` / LEDs cycles for each LED. Costs of functions are listed below.
+    A branch that is not taken costs nothing, and what does not depend on the LED is often computed only once per frame.
+  - Check with `measure_animation` if speed matters. Its numbers are estimates, so leave some room.
 - To loop without a jump, the state at `duration_ms` must match the state at 0.
 
 `code` is a small subset of Rust: `let`, `if`/`else`, arithmetic, comparisons, `&&`, `||`, `!` and the functions below.

@@ -12,6 +12,8 @@ pub struct Animation {
     pub width: usize,
     pub height: usize,
     pub duration_ms: u32,
+    /// What the chip should reach, see `DEFAULT_FPS` in budget.js for animations without it.
+    pub target_fps: Option<u32>,
     /// The formula for the colour of an LED.
     pub code: String,
     /// In the order of the data line. Without strips the LEDs fill the whole panel.
@@ -116,15 +118,17 @@ impl Animation {
             width,
             height,
             duration_ms,
+            target_fps,
             code,
             strips,
             params,
             bitmaps,
         } = self;
-        let mut text = format!(
-            "width = {width}\nheight = {height}\nduration_ms = {duration_ms}\ncode = {}\n",
-            multiline(code)
-        );
+        let mut text = format!("width = {width}\nheight = {height}\nduration_ms = {duration_ms}\n");
+        if let Some(target_fps) = target_fps {
+            text += &format!("target_fps = {target_fps}\n");
+        }
+        text += &format!("code = {}\n", multiline(code));
         for Strip { leds, path } in strips {
             let path = list(path, "    ", MAX_LINE);
             text += &format!("\n[[strips]]\nleds = {leds}\npath = {path}\n");
