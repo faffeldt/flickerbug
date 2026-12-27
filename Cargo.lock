@@ -306,6 +306,7 @@ dependencies = [
  "addr2line",
  "axum",
  "base64",
+ "futures-util",
  "libm",
  "png",
  "proc-macro2",

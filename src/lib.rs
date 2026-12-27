@@ -3,6 +3,7 @@
 pub mod animation;
 pub mod chip;
 pub mod export;
+pub mod exports;
 pub mod firmware;
 mod formula;
 mod glsl;

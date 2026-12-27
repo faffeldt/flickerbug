@@ -1,13 +1,19 @@
 //! Encodes the whole loop as a GIF or video with ffmpeg.
 
 use std::{
-    io::{ErrorKind, Write},
-    process::{Command, Stdio},
+    io::{self, ErrorKind, Read, Write},
+    path::Path,
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+        mpsc,
+    },
     thread,
+    time::Duration,
 };
 
 use rgb::RGB8;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     image::Image,
@@ -15,8 +21,9 @@ use crate::{
 };
 
 const MAX_PITCH: usize = 40;
+const POLL: Duration = Duration::from_millis(20);
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     Gif,
@@ -88,15 +95,30 @@ impl Format {
     }
 }
 
-pub fn encode(player: &Player, format: Format) -> Result<Vec<u8>, String> {
+/// Shared between the encoder and whoever watches or stops it.
+#[derive(Default)]
+pub struct Progress {
+    pub frames_done: AtomicU32,
+    pub is_cancelled: AtomicBool,
+}
+
+pub fn frames(player: &Player) -> u32 {
+    player.duration_ms.div_ceil(FRAME_MS)
+}
+
+/// Not into a pipe, because some formats need to seek.
+pub fn encode(
+    player: &Player,
+    format: Format,
+    path: &Path,
+    progress: &Progress,
+) -> Result<(), String> {
     let layout = &player.layout;
     let pitch = (format.size() / layout.width.max(layout.height)).clamp(1, MAX_PITCH);
     // The video codecs only take even sizes.
     let [width, height] =
         [layout.width, layout.height].map(|side| (side * pitch).next_multiple_of(2));
 
-    // Not a pipe, because MP4 needs to seek.
-    let file = tempfile::NamedTempFile::new().map_err(|error| error.to_string())?;
     let mut ffmpeg = Command::new("ffmpeg")
         .args([
             "-loglevel",
@@ -111,7 +133,7 @@ pub fn encode(player: &Player, format: Format) -> Result<Vec<u8>, String> {
         .args(["-r", &(1000 / FRAME_MS).to_string(), "-i", "-"])
         .args(format.encoder())
         .args(["-f", format.extension()])
-        .arg(file.path())
+        .arg(path)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -120,35 +142,76 @@ pub fn encode(player: &Player, format: Format) -> Result<Vec<u8>, String> {
             ErrorKind::NotFound => "install ffmpeg to export videos".to_string(),
             _ => format!("ffmpeg did not start: {error}"),
         })?;
+    let input = ffmpeg.stdin.take().expect("stdin is piped");
+    let mut errors = ffmpeg.stderr.take().expect("stderr is piped");
 
-    let draw = |t_ms| {
+    let draw = |frame| {
         let mut image = Image::new(width, height, RGB8::default());
-        image.leds(0, 0, pitch as f32, layout, &player.frame(t_ms));
+        let leds = player.frame(frame * FRAME_MS);
+        image.leds(0, 0, pitch as f32, layout, &leds);
         image.pixels
     };
-    let mut input = ffmpeg.stdin.take().expect("stdin is piped");
-    let times: Vec<u32> = (0..player.duration_ms).step_by(FRAME_MS as usize).collect();
-    let threads = thread::available_parallelism().map_or(1, usize::from);
-    let sent = times.chunks(threads).try_for_each(|times| {
-        thread::scope(|scope| {
-            let frames: Vec<_> = times
-                .iter()
-                .map(|&t_ms| scope.spawn(move || draw(t_ms)))
-                .collect();
-            frames.into_iter().try_for_each(|frame| {
-                input.write_all(&frame.join().expect("drawing a valid animation cannot fail"))
-            })
-        })
-    });
-    drop(input);
+    thread::scope(|scope| {
+        let reason = scope.spawn(move || {
+            let mut reason = Vec::new();
+            let _ = errors.read_to_end(&mut reason);
+            String::from_utf8_lossy(&reason).trim().to_string()
+        });
+        let sent = send_frames(input, frames(player), draw, progress);
+        let status = wait(&mut ffmpeg, progress).map_err(|error| error.to_string())?;
+        if progress.is_cancelled.load(Relaxed) {
+            return Err("cancelled".into());
+        }
+        if !status.success() {
+            let reason = reason.join().unwrap_or_default();
+            return Err(format!("ffmpeg failed: {reason}"));
+        }
+        sent.map_err(|error| error.to_string())
+    })
+}
 
-    let result = ffmpeg
-        .wait_with_output()
-        .map_err(|error| error.to_string())?;
-    if !result.status.success() {
-        let reason = String::from_utf8_lossy(&result.stderr);
-        return Err(format!("ffmpeg failed: {}", reason.trim()));
+/// Draws on all cores while ffmpeg encodes. Every thread is at most two frames ahead, which limits the memory.
+fn send_frames(
+    mut input: impl Write,
+    frames: u32,
+    draw: impl Fn(u32) -> Vec<u8> + Sync,
+    progress: &Progress,
+) -> io::Result<()> {
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    let draw = &draw;
+    thread::scope(|scope| {
+        let drawn: Vec<_> = (0..threads)
+            .map(|first| {
+                let (sender, receiver) = mpsc::sync_channel(1);
+                scope.spawn(move || {
+                    (0..frames)
+                        .skip(first)
+                        .step_by(threads)
+                        .try_for_each(|frame| sender.send(draw(frame)))
+                });
+                receiver
+            })
+            .collect();
+        for (frame, drawn) in (0..frames).zip(drawn.iter().cycle()) {
+            if progress.is_cancelled.load(Relaxed) {
+                break;
+            }
+            let image = drawn.recv().expect("drawing a valid animation cannot fail");
+            input.write_all(&image)?;
+            progress.frames_done.store(frame + 1, Relaxed);
+        }
+        Ok(())
+    })
+}
+
+fn wait(ffmpeg: &mut Child, progress: &Progress) -> io::Result<ExitStatus> {
+    loop {
+        if progress.is_cancelled.load(Relaxed) {
+            ffmpeg.kill()?;
+        }
+        if let Some(status) = ffmpeg.try_wait()? {
+            return Ok(status);
+        }
+        thread::sleep(POLL);
     }
-    sent.map_err(|error| error.to_string())?;
-    std::fs::read(file.path()).map_err(|error| error.to_string())
 }

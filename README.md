@@ -100,13 +100,18 @@ The image is one that the chip can start directly from its flash, but nobody has
 
 ## Export a video
 
-Pick MP4, WebM or GIF under Export, or get the file directly:
+Pick a format under Export.
+Exports run one after the other in the background, and the bar at the top shows their progress and cancels them.
+Each contains the animation as it was when you started it, and downloads once it is done.
+They are gone when flickerbug stops.
+
+You can also get the file directly:
 
 ```sh
 curl -OJ http://localhost:4242/api/animations/ring/video/mp4
 ```
 
-It contains the whole loop at 50 frames per second and needs `ffmpeg` on the computer that runs flickerbug.
+Videos contain the whole loop at 50 frames per second and need `ffmpeg` on the computer that runs flickerbug.
 
 ## Use the Rust export
 

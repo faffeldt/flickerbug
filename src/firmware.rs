@@ -166,11 +166,11 @@ fn place(loader: &Loader, address: u64) -> Result<(Option<u32>, Option<String>),
     Ok((line, function))
 }
 
-fn cache_dir() -> Result<PathBuf, String> {
+pub(crate) fn cache_dir() -> Result<PathBuf, String> {
     env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(env::home_dir()?.join(".cache")))
-        .ok_or_else(|| "there is no home directory for the build".into())
+        .ok_or_else(|| "there is no home directory for temporary files".into())
 }
 
 fn explain(error: &str) -> String {
