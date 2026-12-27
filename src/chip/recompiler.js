@@ -53,19 +53,20 @@ const SYSTEM_OPS = Object.fromEntries([
   "illegal", "ecall", "ebreak", "wfi", "mret", "csrrw", "csrrs", "csrrc", "csrrwi", "csrrsi", "csrrci",
 ].map((name) => [name, true]));
 
-const TRANSLATED_TYPE = 0, LOAD_TYPE = 1, STORE_TYPE = 2, FIND_TYPE = 3, DISPATCH_TYPE = 4;
+const TRANSLATED_TYPE = 0, LOAD_TYPE = 1, STORE_TYPE = 2, FIND_TYPE = 3, DISPATCH_TYPE = 4, VISIT_TYPE = 5;
 const TYPES = [
   [[I32, I32], [I32, I32]], // (entry, budget) -> (pc, budget)
   [[I32, I32, I32], [I32]], // (address, funct3, budget) -> value
   [[I32, I32, I32, I32], [I32]], // (address, value, size, budget) -> budget
   [[I32], [I32]], // (pc) -> entry
   [[I32, I32, I32], [I32, I32]], // (pc, until, budget) -> (pc, budget)
+  [[I32], []], // (number of the block)
 ];
 const IMPORTS = [
   ["chip", "load", LOAD_TYPE], ["chip", "store", STORE_TYPE], ["chip", "find", FIND_TYPE],
-  ["chip", "dispatch", DISPATCH_TYPE],
+  ["chip", "dispatch", DISPATCH_TYPE], ["chip", "visit", VISIT_TYPE],
 ];
-const [LOAD, STORE, FIND, DISPATCH] = [0, 1, 2, 3];
+const [LOAD, STORE, FIND, DISPATCH, VISIT] = [0, 1, 2, 3, 4];
 
 // The locals of a translated function. The registers follow, x0 is not used.
 const ENTRY = 0, BUDGET = 1, ADDRESS = 2, REGISTER_0 = 3;
@@ -81,6 +82,7 @@ function* registersIn(set) {
 const sources = ({ op, rs1, rs2 }) =>
   op in BRANCHES || op in REGISTER || op in MULTIPLY_HIGH || op in DIVIDE || op in STORES ? bit(rs1) | bit(rs2)
     : op === "jalr" || op in IMMEDIATE || op in LOADS ? bit(rs1) : 0;
+const isReturn = ({ op, rd, rs1, imm }) => op === "jalr" && !rd && rs1 === RA && imm === 0;
 const target = ({ op, rd }) => op in BRANCHES || op in STORES ? 0 : bit(rd);
 
 /// Follows the code from `start` to its ends. Other functions only count as calls, even if they are jumped to.
@@ -173,8 +175,7 @@ function findChanges(functions, known) {
     let set = 0;
     for (const { last, instructions } of it.blocks) {
       for (const instruction of instructions) set |= target(instruction);
-      const isReturn = last.op === "jalr" && !last.rd && last.rs1 === RA && last.imm === 0;
-      if (last.op in SYSTEM_OPS || last.op === "jalr" && last.to === undefined && !isReturn) set = ALL;
+      if (last.op in SYSTEM_OPS || last.op === "jalr" && last.to === undefined && !isReturn(last)) set = ALL;
     }
     for (const called of it.calls) set |= visit(called);
     changes.set(start, set);
@@ -432,6 +433,7 @@ class Translation {
       const waits = i > 0 && instructions[i - 1].op in LOADS && target(instructions[i - 1]) & sources(it);
       return 1 + (waits ? LOAD_USE_CYCLES : 0) + (it.op in DIVIDE ? DIVIDE_CYCLES : 0);
     });
+    if (this.context.profile) code.const(this.context.profile.add(describe(block, costs))).call(VISIT);
     let rest = costs.reduce((sum, cost) => sum + cost, 0);
     this.spend(rest);
     instructions.forEach((it, i) => {
@@ -569,6 +571,14 @@ class Translation {
   }
 }
 
+/// What a profile needs to know about a block.
+function describe({ start, instructions, last }, costs) {
+  const isJump = last.op === "jal" || last.op === "jalr";
+  const parts = instructions.map(({ pc }, i) => [pc, costs[i] + (isJump && i === costs.length - 1 ? JUMP_CYCLES : 0)]);
+  const does = isJump && last.rd ? "call" : isReturn(last) ? "return" : last.op === "mret" ? "resume" : undefined;
+  return { start, next: last.next, parts, jump: last.op in BRANCHES ? JUMP_CYCLES : 0, does };
+}
+
 const FUNCT3 = { lb: 0, lh: 1, lw: 2, lbu: 4, lhu: 5 };
 
 /// Runs translated code until the guest arrives at `until`, needs the chip or has used up its budget.
@@ -601,12 +611,18 @@ export class Recompiler {
   /// By the address where they start: the index in the table, the entry and the registers they change.
   #functions = new Map();
   #fetch;
+  #profile;
   #imports;
 
   /// `fetch` reads the 32 bits at an address, `load` and `store` do what is not a plain memory access.
-  constructor({ fetch, load, store }) {
+  /// With a `profile`, the code tells it about every block that runs.
+  constructor({ fetch, load, store, profile }) {
     this.#fetch = fetch;
-    this.#imports = { load, store, find: (pc) => this.#translate(pc), memory: this.memory, table: this.table };
+    this.#profile = profile;
+    this.#imports = {
+      load, store, find: (pc) => this.#translate(pc), visit: profile?.visit ?? (() => {}),
+      memory: this.memory, table: this.table,
+    };
     const imports = IMPORTS.slice(0, DISPATCH);
     const functions = [{ type: DISPATCH_TYPE, locals: 1, code: dispatcher(), name: "dispatch" }];
     this.dispatch = this.#instantiate({ imports, functions }).dispatch;
@@ -626,6 +642,7 @@ export class Recompiler {
     const firstIndex = this.table.grow(starts.length);
     const translations = new Map(starts.map((from, i) => [from, { index: i }]));
     const context = {
+      profile: this.#profile,
       changesOf: (address) => changes.get(address) ?? this.#functions.get(address)?.changes ?? ALL,
       find: (address) => translations.get(address) ?? this.#functions.get(address),
     };

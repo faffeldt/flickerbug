@@ -38,7 +38,7 @@ Any other agent that supports MCP over HTTP can use the same address.
 
 Changes by the agent show up in the open editor at once, and Undo also reverts them.
 
-The left half of the editor has tabs for the code, the bitmaps and the device it runs on.
+The left half of the editor has tabs for the code, the bitmaps, the device it runs on and its speed there.
 The right half shows the preview, with the params and their keyframes below it.
 Square pixels, round pixels, glow and a diffuser change how the preview looks, in any combination.
 They stay in your browser and do not affect exports.
@@ -84,6 +84,10 @@ rustup target add riscv32imc-unknown-none-elf
 The editor shows the frame rate and whether the CPU or the data line limits it.
 The chip has 160 MHz, no floating point unit and one data line for all LEDs.
 Espressif does not publish how many cycles each instruction takes, so expect the speed to be roughly right.
+
+Open the Profile tab next to the code to see why an animation is slow, also while the preview runs on this computer.
+It shows what limits the frame rate and which lines and functions of the formula take the time of the CPU.
+A slow browser does not change these numbers, because they are in the time of the chip.
 
 The firmware in [`src/firmware`](src/firmware) uses no SDK, and the emulator in [`src/chip`](src/chip) no libraries.
 The image is one that the chip can start directly from its flash, but nobody has tried that on real hardware yet.

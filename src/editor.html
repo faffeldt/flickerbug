@@ -66,11 +66,22 @@
   #editor { display: flex; flex-direction: column; gap: 10px; }
   [role=tabpanel] { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
   #device-panel { align-items: flex-start; }
-  #device-panel > #strips, #facts { align-self: stretch; }
-  #facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 24px; margin: 0; }
-  #facts { border-top: 1px solid var(--line); padding-top: 10px; }
-  #facts dt { color: var(--muted); }
-  #facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #device-panel > #strips, .facts { align-self: stretch; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 24px; margin: 0; }
+  .facts { border-top: 1px solid var(--line); padding-top: 10px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #profile-panel p { margin: 0; }
+  #profile-panel h2 { padding-top: 6px; }
+  #profile-verdict { font-size: 15px; }
+  #profile-hint { color: var(--muted); }
+  #profile-lines { display: grid; grid-template-columns: auto minmax(0, 1fr) 90px 3em; gap: 6px 10px; }
+  #profile-lines > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+  #profile-lines code { overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 12px/1.4 ui-monospace, monospace; }
+  #profile-lines small { display: block; color: var(--muted); }
+  #profile-lines .number, #profile-lines .share { text-align: right; font-variant-numeric: tabular-nums; }
+  #profile-lines .number { color: var(--muted); }
+  #profile-lines .bar { height: 8px; background: var(--accent); border-radius: 2px; min-width: 1px; }
   textarea { width: 100%; flex: 1; min-height: 0; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
   #bitmaps, #strips { display: flex; flex-direction: column; gap: 6px; }
   .strip { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 5px; background: var(--panel); }
@@ -129,6 +140,7 @@
     <button role="tab" id="code-tab" aria-controls="code-panel" aria-selected="true">Code</button>
     <button role="tab" id="bitmaps-tab" aria-controls="bitmaps-panel" aria-selected="false" tabindex="-1">Bitmaps</button>
     <button role="tab" id="device-tab" aria-controls="device-panel" aria-selected="false" tabindex="-1">Device</button>
+    <button role="tab" id="profile-tab" aria-controls="profile-panel" aria-selected="false" tabindex="-1">Profile</button>
   </div>
   <div role="tabpanel" id="code-panel" aria-labelledby="code-tab">
     <textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off"></textarea>
@@ -151,11 +163,20 @@
     </div>
     <div id="strips"></div>
     <button id="add-strip">Add strip</button>
-    <dl id="facts">
+    <dl class="facts">
       <dt>LEDs</dt><dd id="led-count"></dd>
       <dt>Order</dt><dd id="led-order"></dd>
       <dt title="How fast one WS2812 data line can send all LEDs">Line limit</dt><dd id="line-limit"></dd>
     </dl>
+  </div>
+  <div role="tabpanel" id="profile-panel" aria-labelledby="profile-tab" hidden>
+    <p id="profile-verdict" role="status"></p>
+    <div id="profile-result" style="display: contents" hidden>
+      <p id="profile-hint"></p>
+      <dl id="profile-facts" class="facts"></dl>
+      <h2>CPU time per line of code</h2>
+      <div id="profile-lines"></div>
+    </div>
   </div>
   <p id="message" role="status"></p>
   <div id="editor-divider" class="divider" role="separator" tabindex="0" aria-orientation="vertical"
@@ -242,6 +263,9 @@ const MAX_WIRE_HEIGHT = 0.2; // Of the window.
 const MAX_WIRE_SHARE = 0.3; // Of the preview.
 const LED_MS = 0.03; // Both as in the firmware: 24 bits of 1.25 µs, and the silence after a frame.
 const LATCH_MS = 0.3;
+const CYCLES_PER_MS = 160_000;
+const CPU_LIMITED = 0.98; // Share of the time in which the CPU works.
+const SMALLEST_SHARE = 0.01; // Of a line in the profile.
 
 const $ = (id) => document.getElementById(id);
 const panes = ["leds", "wire"].map((id) => ({ canvas: $(id), view: createView($(id)), shown: null }));
@@ -266,6 +290,8 @@ let updateControls = [];
 let chip = null; // The worker with the emulated chip, if it is the one that draws.
 let chipColors = null;
 let isFlashing = false;
+let isProfiling = false;
+let profiledScene = null;
 const effects = Object.fromEntries((localStorage.getItem("effects") ?? "round").split(" ").map((key) => [key, true]));
 
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
@@ -309,6 +335,7 @@ async function refreshNames() {
 async function open(next) {
   name = next;
   doc = revision = scene = led = null;
+  $("profile-result").hidden = true;
   time = changes = savedChanges = 0;
   undo = [];
   location.hash = name;
@@ -349,6 +376,7 @@ function show(next, { width, height, params }) {
     say(error.message);
   }
   flash();
+  showProfile();
 }
 
 // Strips are visible twice: where they are, and as one straight line that wraps when it is too long.
@@ -478,10 +506,10 @@ function stopChip(error) {
 const isChipPlaying = () => playing && !document.hidden;
 
 function showChipStatus({ fps, load, speed }) {
-  const limit = load > 0.98 ? "limited by the CPU" : "limited by the data line";
+  const limit = load > CPU_LIMITED ? "limited by the CPU" : "limited by the data line";
   const slow = speed < 0.9 ? `, shown at ${speed.toFixed(1)}× speed` : "";
   $("chip-status").textContent =
-    `ESP32-C3: ${fps.toFixed(fps < 10 ? 1 : 0)} fps, ${limit}, CPU ${Math.round(load * 100)} %${slow}`;
+    `ESP32-C3: ${formatFps(fps)}, ${limit}, CPU ${Math.round(load * 100)} %${slow}`;
 }
 
 // Builds the firmware for what is shown now and starts the chip with it, again if there was a change in the meantime.
@@ -505,6 +533,88 @@ async function buildFirmware() {
   } catch {
     return { error: "The firmware did not arrive." };
   }
+}
+
+// Profile
+
+const lineMs = (leds) => leds * LED_MS + LATCH_MS;
+const formatFps = (fps) => `${fps.toFixed(fps < 10 ? 1 : 0)} fps`;
+
+// Profiles what is shown now while the tab is open, again if there was a change in the meantime.
+async function showProfile() {
+  if ($("profile-panel").hidden || !scene || isProfiling || profiledScene === scene) return;
+  isProfiling = true;
+  const profiled = scene;
+  $("profile-verdict").textContent = "Profiling on the emulated ESP32-C3…";
+  const { firmware, result, error } = await runProfile();
+  isProfiling = false;
+  if (profiled !== scene) return showProfile();
+  profiledScene = profiled;
+  $("profile-result").hidden = !result;
+  if (result) renderProfile(firmware, result);
+  else $("profile-verdict").textContent = `Not profiled: ${error}`;
+}
+
+async function runProfile() {
+  let worker;
+  try {
+    const response = await api(`/${name}/profiled-firmware`);
+    if (!response.ok) return { error: await response.text() };
+    const firmware = await response.json();
+    worker = new Worker("/chip/profiler.js", { type: "module" });
+    const answer = await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => resolve(data);
+      worker.onerror = reject;
+      const { image, leds, duration_ms: durationMs, places } = firmware;
+      worker.postMessage({ image: new Uint8Array(image), leds, durationMs, places });
+    });
+    return { firmware, ...answer };
+  } catch {
+    return { error: "the profiler did not start" };
+  } finally {
+    worker?.terminate();
+  }
+}
+
+function renderProfile({ leds, source, formula }, result) {
+  const { frameMs, busyCycles, softFloat, firmware, lines } = result;
+  const busyMs = busyCycles / CYCLES_PER_MS;
+  const isCpu = busyMs / frameMs > CPU_LIMITED;
+  const factor = busyMs / lineMs(leds);
+  const cycles = (value) => Math.round(value).toLocaleString("en");
+  const percent = (value) => `${Math.round(value / busyCycles * 100)} %`;
+
+  $("profile-verdict").textContent = `${formatFps(1000 / frameMs)}, limited by the ${isCpu ? "CPU" : "data line"}`;
+  $("profile-hint").textContent = isCpu
+    ? `The code would have to be ${factor.toFixed(1)}× faster to reach the limit of the data line.`
+    : "Faster code does not help here, only fewer LEDs per data line.";
+  $("profile-facts").replaceChildren(...[
+    ["CPU per frame", `${busyMs.toFixed(1)} ms, alone ${formatFps(1000 / busyMs)}`],
+    ["Data line per frame", `${lineMs(leds).toFixed(1)} ms, alone ${formatFps(1000 / lineMs(leds))}`],
+    ["CPU per LED", `${cycles(busyCycles / leds)} cycles, ${cycles(lineMs(leds) * CYCLES_PER_MS / leds)} fit the data line`],
+    ["Missing floating point unit", `${percent(softFloat)} of the CPU time is spent on emulating one`],
+  ].flatMap(([title, value]) => [h("dt", { textContent: title }), h("dd", { textContent: value })]));
+
+  const isLarge = (line) => line.cycles / busyCycles >= SMALLEST_SHARE;
+  const large = lines.filter(isLarge);
+  const longest = Math.max(...large.map((line) => line.cycles), firmware);
+  const row = (number, text, value, detail) => h("div", {},
+    h("span", { className: "number", textContent: number }),
+    h("span", {}, h("code", { textContent: text, title: text, style: { display: "block" } }),
+      ...(detail ? [h("small", { textContent: detail })] : [])),
+    h("span", {}, h("div", { className: "bar", style: { width: `${value / longest * 100}%` } })),
+    h("span", { className: "share", textContent: percent(value) }));
+  const rest = busyCycles - firmware - large.reduce((sum, line) => sum + line.cycles, 0);
+  $("profile-lines").replaceChildren(
+    ...large.map(({ line, cycles, functions }) => {
+      const isFormula = line > formula.start && line <= formula.end;
+      const detail = functions.filter(({ cycles }) => cycles / busyCycles >= SMALLEST_SHARE)
+        .map(({ name, cycles }) => `${name} ${percent(cycles)}`).join(", ");
+      return row(isFormula ? line - formula.start : "", source[line - 1].trim(), cycles, detail);
+    }),
+    row("", "Sending to the LEDs and reading the clock", firmware),
+    row("", "Everything else", Math.max(rest, 0)),
+  );
 }
 
 // Params
@@ -712,9 +822,8 @@ function renderDevice() {
 
 function showLedCount() {
   const leds = doc.strips?.length ? doc.strips.reduce((sum, strip) => sum + strip.leds, 0) : doc.width * doc.height;
-  const fps = 1000 / (leds * LED_MS + LATCH_MS);
   $("led-count").textContent = leds.toLocaleString("en");
-  $("line-limit").textContent = `${fps.toFixed(fps < 10 ? 1 : 0)} fps`;
+  $("line-limit").textContent = formatFps(1000 / lineMs(leds));
 }
 
 function addStrip() {
@@ -889,6 +998,7 @@ function openTab(tab) {
     other.tabIndex = isOpen ? 0 : -1;
     $(other.getAttribute("aria-controls")).hidden = !isOpen;
   }
+  showProfile();
 }
 tabs.forEach((tab, i) => {
   tab.onclick = () => openTab(tab);

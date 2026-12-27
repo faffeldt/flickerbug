@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     animation::Animation,
-    export, firmware,
+    export,
+    firmware::{self, Profiled},
     glsl::{self, Shader},
     mcp::Mcp,
     player::Player,
@@ -102,6 +103,10 @@ pub fn router(store: Arc<Store>) -> Router {
         .route("/api/animations/{name}/video/{format}", get(video))
         .route("/api/animations/{name}/rust", get(rust))
         .route("/api/animations/{name}/firmware", get(firmware))
+        .route(
+            "/api/animations/{name}/profiled-firmware",
+            get(profiled_firmware),
+        )
         .with_state(store)
         .route_service("/mcp", mcp)
         .layer(middleware::from_fn(only_local))
@@ -126,6 +131,8 @@ async fn chip(Path(file): Path<String>) -> Response {
     let source = match file.as_str() {
         "chip.js" => include_str!("chip/chip.js"),
         "clock.js" => include_str!("chip/clock.js"),
+        "profile.js" => include_str!("chip/profile.js"),
+        "profiler.js" => include_str!("chip/profiler.js"),
         "recompiler.js" => include_str!("chip/recompiler.js"),
         "riscv.js" => include_str!("chip/riscv.js"),
         "rmt.js" => include_str!("chip/rmt.js"),
@@ -199,6 +206,18 @@ async fn firmware(
         .map_err(|error| Error::Invalid(error.to_string()))?
         .map_err(Error::Invalid)?;
     Ok(image)
+}
+
+async fn profiled_firmware(
+    State(store): State<Arc<Store>>,
+    Path(name): Path<String>,
+) -> Result<Json<Profiled>, Error> {
+    let animation = store.read(&name)?.animation()?;
+    let profiled = tokio::task::spawn_blocking(move || firmware::profiled(&name, &animation))
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))?
+        .map_err(Error::Invalid)?;
+    Ok(Json(profiled))
 }
 
 async fn rust(State(store): State<Arc<Store>>, Path(name): Path<String>) -> Result<String, Error> {

@@ -65,14 +65,17 @@ export class Chip {
   #recompiler;
   #memory;
   #registers;
+  #profile;
 
-  /// `image` is what is in the flash.
-  constructor(image, leds) {
+  /// `image` is what is in the flash. A `profile` hears about everything that runs, which takes longer.
+  constructor(image, leds, profile) {
     this.#leds = leds;
+    this.#profile = profile;
     this.#recompiler = new Recompiler({
       fetch: (address) => this.#fetch(address),
       load: (address, kind, budget) => this.#load(address >>> 0, kind, budget),
       store: (address, value, size, budget) => this.#store(address >>> 0, value, size, budget),
+      profile,
     });
     const { buffer } = this.#recompiler.memory;
     this.#memory = new DataView(buffer);
@@ -92,6 +95,7 @@ export class Chip {
     this.#uptimeAtStart = uptimeMs * TICKS_PER_MS;
     this.#pc = BOOT_START;
     this.#isSleeping = false;
+    this.#profile?.restart();
     this.#control = new Map([[CSR.mstatus, MACHINE]]);
     new Uint8Array(this.#memory.buffer, WINDOW + RAM_START - WINDOW_START, RAM_SIZE).fill(0);
 
@@ -231,6 +235,7 @@ export class Chip {
   }
 
   #interrupt(line) {
+    this.#profile?.interrupt(this.#pc);
     const status = this.#control.get(CSR.mstatus);
     this.#control.set(CSR.mstatus, status & ~(MIE | MPIE) | (status & MIE ? MPIE : 0));
     this.#control.set(CSR.mepc, this.#pc);

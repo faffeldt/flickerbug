@@ -4,6 +4,7 @@ use std::{io::Write, process::Command};
 
 use flickerbug::{animation::Animation, firmware, player::Player};
 use rgb::RGBA8;
+use serde_json::Value;
 
 fn check_looks_like_the_editor(name: &str, toml: &str) {
     let animation = Animation::from_toml(toml).unwrap();
@@ -44,6 +45,55 @@ fn check_looks_like_the_editor(name: &str, toml: &str) {
 fn the_chip_shows_the_same_as_the_editor() {
     check_looks_like_the_editor("everything", include_str!("exported/everything.toml"));
     check_looks_like_the_editor("strips", include_str!("exported/strips.toml"));
+}
+
+#[test]
+fn the_profile_shows_which_line_is_slow() {
+    let toml = r#"
+width = 8
+height = 8
+duration_ms = 1000
+code = '''
+let cheap = x * 0.5;
+let slow = noise(x, y, t);
+rgb(cheap, slow, 0.0)
+'''
+"#;
+    let animation = Animation::from_toml(toml).unwrap();
+    let firmware = serde_json::to_value(firmware::profiled("slow", &animation).unwrap()).unwrap();
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(firmware.to_string().as_bytes()).unwrap();
+    let output = Command::new("node")
+        .arg("tests/profile.mjs")
+        .arg(file.path())
+        .output()
+        .expect("node is installed");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{error}");
+    let profile: Value = serde_json::from_slice(&output.stdout).unwrap();
+
+    let number = |value: &Value| value.as_f64().unwrap();
+    let busy = number(&profile["busyCycles"]);
+    let missing = busy - number(&profile["cycles"]);
+    assert!(missing.abs() < busy / 1000.0, "{missing} of {busy} cycles");
+
+    let source = firmware["source"].as_array().unwrap();
+    let lines = profile["lines"].as_array().unwrap();
+    let slowest = lines
+        .iter()
+        .max_by(|a, b| number(&a["cycles"]).total_cmp(&number(&b["cycles"])))
+        .unwrap();
+    let line = slowest["line"].as_u64().unwrap() as usize;
+    assert_eq!(
+        source[line - 1].as_str().unwrap().trim(),
+        "let slow = noise(x, y, t);"
+    );
+    assert_eq!(
+        line as u64 - firmware["formula"]["start"].as_u64().unwrap(),
+        2,
+        "line of the formula"
+    );
+    assert_eq!(slowest["functions"][0]["name"], "noise");
 }
 
 #[test]
