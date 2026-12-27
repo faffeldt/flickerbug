@@ -17,64 +17,60 @@ pub fn render(t_ms: u32, leds: &mut [RGB8]) {
     let progress = t_ms / DURATION_MS as f32;
     let width = WIDTH as f32;
     let height = HEIGHT as f32;
-    let layer_0_amount = keyed(t_ms, &[
+    let param_amount = keyed(t_ms, &[
         Key { at_ms: 100.0, value: 0.0, ease: Ease::Linear },
         Key { at_ms: 700.0, value: 1.0, ease: Ease::Smooth },
         Key { at_ms: 1300.0, value: 0.2, ease: Ease::Hold },
         Key { at_ms: 1900.0, value: 0.6, ease: Ease::Linear },
     ]);
-    let layer_1_tint = keyed(t_ms, &[
+    let param_tint = keyed(t_ms, &[
         Key { at_ms: 0.0, value: rgb(255.0 / 255.0, 128.0 / 255.0, 0.0 / 255.0), ease: Ease::Linear },
         Key { at_ms: 1500.0, value: rgb(0.0 / 255.0, 64.0 / 255.0, 255.0 / 255.0), ease: Ease::Linear },
     ]);
-    let layer_1_face: &[&str] = &[
+    let bitmap_blank: &[&str] = &[
+    ];
+    let bitmap_face: &[&str] = &[
         "#..#",
         "",
         "#..#",
         ".##.",
-    ];
-    let layer_2_blank: &[&str] = &[
     ];
 
     for (i, led) in leds.iter_mut().enumerate().take(LEDS) {
         let [x, y] = [(i % WIDTH) as f32, (i / WIDTH) as f32];
         let index = i as f32;
         let leds = LEDS as f32;
-        let below = rgb(0.0, 0.0, 0.0);
-        // "numbers"
-        let below: Color = {
-            let amount = layer_0_amount;
-            let angle = atan2(y - 2.0, x - 4.0);
-            let distance = hypot(x - 4.0, y - 2.0);
-            let wave = sin(angle * 3.0 + t) * cos(distance) / 2.0 + 0.5;
-            let grain = noise(x * 0.5, y * 0.5, t) * random(x, y, floor(t * 10.0));
-            let shaped = pow(abs(wave), 1.5) + sqrt(distance) * 0.1 - exp(-distance);
-            let limited = clamp(min(max(shaped, grain), 0.9), 0.1, 1.0);
-            let x = { let x = x + 1.0; x % 3.0 }; // shadows the variable
-            hsv(fract(x / width + progress), 0.8, lerp(limited, grain, amount))
-        };
-        // "colours\nand logic"
-        let below: Color = {
-            let tint = layer_1_tint;
-            let face = |x: f32, y: f32| bitmap(layer_1_face, x, y);
+        let color: Color = {
+            let amount = param_amount;
+            let tint = param_tint;
+            let blank = |x: f32, y: f32| bitmap(bitmap_blank, x, y);
+            let face = |x: f32, y: f32| bitmap(bitmap_face, x, y);
+            let numbers = {
+                let angle = atan2(y - 2.0, x - 4.0);
+                let distance = hypot(x - 4.0, y - 2.0);
+                let wave = sin(angle * 3.0 + t) * cos(distance) / 2.0 + 0.5;
+                let grain = noise(x * 0.5, y * 0.5, t) * random(x, y, floor(t * 10.0));
+                let shaped = pow(abs(wave), 1.5) + sqrt(distance) * 0.1 - exp(-distance);
+                let limited = clamp(min(max(shaped, grain), 0.9), 0.1, 1.0);
+                let x = { let x = x + 1.0; x % 3.0 }; // shadows the variable
+                hsv(fract(x / width + progress), 0.8, lerp(limited, grain, amount))
+            };
+            
             let factor = 2.0;
             let edge = 1.0;
-            let brighter = factor * below + below * 0.5 - rgb(0.1, 0.0, 0.1);
+            let brighter = factor * numbers + numbers * 0.5 - rgb(0.1, 0.0, 0.1);
             let on = (x > edge && y <= 3.0 || x == 0.0) && !(y != 2.0 && false);
-            if on {
+            let logic = if on {
                 mix(brighter, tint, smoothstep(0.0, height, y) * face(x - 1.0, y))
             } else if x >= 8.0 {
                 tint
             } else {
-                -1.0 * tint + if x < 1.0 { below } else { tint }
-            }
+                -1.0 * tint + if x < 1.0 { numbers } else { tint }
+            };
+            
+            logic + rgb(blank(x, y), 0.0, 0.0)
         };
-        // "empty bitmap"
-        let below: Color = {
-            let blank = |x: f32, y: f32| bitmap(layer_2_blank, x, y);
-            below + rgb(blank(x, y), 0.0, 0.0)
-        };
-        *led = below.to_rgb8();
+        *led = color.to_rgb8();
     }
 }
 

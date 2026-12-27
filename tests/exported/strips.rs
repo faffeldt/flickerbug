@@ -104,13 +104,11 @@ pub fn render(t_ms: u32, leds: &mut [RGB8]) {
         let [x, y] = POSITIONS[i];
         let index = i as f32;
         let leds = LEDS as f32;
-        let below = rgb(0.0, 0.0, 0.0);
-        // "chase"
-        let below: Color = {
+        let color: Color = {
             let glow = fract(index / leds - progress);
             if y > 5.0 { hsv(x / width, 1.0, glow) } else { rgb(glow, y / height, 0.2) }
         };
-        *led = below.to_rgb8();
+        *led = color.to_rgb8();
     }
 }
 

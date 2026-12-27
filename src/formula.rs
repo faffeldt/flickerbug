@@ -1,4 +1,4 @@
-//! Layer formulas: a strict subset of Rust, so the export can contain them verbatim.
+//! Formulas: a strict subset of Rust, so the export can contain them verbatim.
 //!
 //! Everything accepted here must also compile as Rust. When in doubt, reject it.
 

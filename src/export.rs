@@ -11,51 +11,41 @@ pub fn to_rust(name: &str, animation: &Animation) -> Result<String, String> {
     let layout = Player::new(animation)?.layout;
 
     let mut tracks = String::new();
-    let mut layers = String::new();
-    let visible = animation.layers.iter().filter(|layer| !layer.hidden);
-    for (i, layer) in visible.enumerate() {
-        writeln!(
-            layers,
-            "        // {:?}\n        let below: Color = {{",
-            layer.name
-        )
-        .unwrap();
-        for (param, track) in &layer.params {
-            writeln!(tracks, "    let layer_{i}_{param} = keyed(t_ms, &[").unwrap();
-            for key in &track.keys {
-                let value = match key.value {
-                    KeyValue::Number(value) => format!("{value:?}"),
-                    KeyValue::Color(color) => {
-                        let [r, g, b] = color.0;
-                        format!("rgb({r}.0 / 255.0, {g}.0 / 255.0, {b}.0 / 255.0)")
-                    }
-                };
-                let (at_ms, ease) = (key.at_ms as f32, key.ease);
-                writeln!(
-                    tracks,
-                    "        Key {{ at_ms: {at_ms:?}, value: {value}, ease: Ease::{ease:?} }},"
-                )
-                .unwrap();
-            }
-            tracks.push_str("    ]);\n");
-            writeln!(layers, "            let {param} = layer_{i}_{param};").unwrap();
-        }
-        for (bitmap, rows) in &layer.bitmaps {
-            writeln!(tracks, "    let layer_{i}_{bitmap}: &[&str] = &[").unwrap();
-            for row in rows.lines() {
-                writeln!(tracks, "        {row:?},").unwrap();
-            }
-            tracks.push_str("    ];\n");
+    let mut code = String::new();
+    for (param, track) in &animation.params {
+        writeln!(tracks, "    let param_{param} = keyed(t_ms, &[").unwrap();
+        for key in &track.keys {
+            let value = match key.value {
+                KeyValue::Number(value) => format!("{value:?}"),
+                KeyValue::Color(color) => {
+                    let [r, g, b] = color.0;
+                    format!("rgb({r}.0 / 255.0, {g}.0 / 255.0, {b}.0 / 255.0)")
+                }
+            };
+            let (at_ms, ease) = (key.at_ms as f32, key.ease);
             writeln!(
-                layers,
-                "            let {bitmap} = |x: f32, y: f32| bitmap(layer_{i}_{bitmap}, x, y);"
+                tracks,
+                "        Key {{ at_ms: {at_ms:?}, value: {value}, ease: Ease::{ease:?} }},"
             )
             .unwrap();
         }
-        for line in layer.code.trim().lines() {
-            writeln!(layers, "            {line}").unwrap();
+        tracks.push_str("    ]);\n");
+        writeln!(code, "            let {param} = param_{param};").unwrap();
+    }
+    for (bitmap, rows) in &animation.bitmaps {
+        writeln!(tracks, "    let bitmap_{bitmap}: &[&str] = &[").unwrap();
+        for row in rows.lines() {
+            writeln!(tracks, "        {row:?},").unwrap();
         }
-        layers.push_str("        };\n");
+        tracks.push_str("    ];\n");
+        writeln!(
+            code,
+            "            let {bitmap} = |x: f32, y: f32| bitmap(bitmap_{bitmap}, x, y);"
+        )
+        .unwrap();
+    }
+    for line in animation.code.trim().lines() {
+        writeln!(code, "            {line}").unwrap();
     }
 
     let Animation {
@@ -107,8 +97,9 @@ pub fn render(t_ms: u32, leds: &mut [RGB8]) {{
         let [x, y] = {position};
         let index = i as f32;
         let leds = LEDS as f32;
-        let below = rgb(0.0, 0.0, 0.0);
-{layers}        *led = below.to_rgb8();
+        let color: Color = {{
+{code}        }};
+        *led = color.to_rgb8();
     }}
 }}
 

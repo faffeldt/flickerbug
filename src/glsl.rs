@@ -16,22 +16,18 @@ pub struct Shader {
 
 pub fn shader(player: &Player) -> Shader {
     let mut uniforms = String::new();
-    let mut layers = String::new();
     let mut bitmaps = String::new();
-    for (i, layer) in player.layers.iter().enumerate() {
-        let mut inputs: Vec<(String, Type)> = VARIABLES
-            .iter()
-            .map(|(name, kind)| (name.to_string(), *kind))
-            .collect();
-        for (name, track) in &layer.params {
-            // GLSL reserves names with a double underscore. The editor builds the same name.
-            let name = format!("layer{i}_{}", name.replace('_', "U"));
-            writeln!(uniforms, "uniform {} {name};", type_name(track.kind())).unwrap();
-            inputs.push((name, track.kind()));
-        }
-        let (statements, color) = Writer::write(&layer.formula, inputs, &mut bitmaps);
-        write!(layers, "    {{\n{statements}    below = {color};\n    }}\n").unwrap();
+    let mut inputs: Vec<(String, Type)> = VARIABLES
+        .iter()
+        .map(|(name, kind)| (name.to_string(), *kind))
+        .collect();
+    for (name, track) in &player.params {
+        // GLSL reserves names with a double underscore. The editor builds the same name.
+        let name = format!("param_{}", name.replace('_', "U"));
+        writeln!(uniforms, "uniform {} {name};", type_name(track.kind())).unwrap();
+        inputs.push((name, track.kind()));
     }
+    let (statements, color) = Writer::write(&player.formula, inputs, &mut bitmaps);
     let source = format!(
         "\
 #version 300 es
@@ -54,8 +50,7 @@ void main() {{
     float x = position.x;
     float y = position.y;
     float index = float(i);
-    vec3 below = vec3(0.0);
-{layers}    led = vec4(clamp(below, 0.0, 1.0), 1.0);
+{statements}    led = vec4(clamp({color}, 0.0, 1.0), 1.0);
 }}
 ",
         runtime = include_str!("runtime.glsl"),

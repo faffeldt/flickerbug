@@ -4,7 +4,7 @@ const RED: &str = r##"
 width = 1
 height = 1
 duration_ms = 100
-layers = [{ name = "red", code = "rgb(1.0, 0.0, 0.0)" }]
+code = "rgb(1.0, 0.0, 0.0)"
 "##;
 
 #[test]
@@ -14,7 +14,7 @@ fn a_change_based_on_an_old_revision_is_refused() {
     let first = store.write("a", RED, None).unwrap();
     assert_eq!(store.write("a", RED, None), Err(Error::Conflict));
 
-    let by_agent = RED.replace("red", "changed");
+    let by_agent = RED.replace("0.0", "0.5");
     store.write("a", &by_agent, Some(&first)).unwrap();
     assert_eq!(store.write("a", RED, Some(&first)), Err(Error::Conflict));
     assert_eq!(store.read("a").unwrap().text, by_agent);

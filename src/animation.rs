@@ -12,11 +12,16 @@ pub struct Animation {
     pub width: usize,
     pub height: usize,
     pub duration_ms: u32,
+    /// The formula for the colour of an LED.
+    pub code: String,
     /// In the order of the data line. Without strips the LEDs fill the whole panel.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub strips: Vec<Strip>,
-    /// Drawn in order, the last one ends up on top.
-    pub layers: Vec<Layer>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, Param>,
+    /// Pictures the code can look up, one line per row with `#` for lit pixels and `.` for the others.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bitmaps: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -26,20 +31,6 @@ pub struct Strip {
     pub leds: usize,
     /// The corners of the line the strip follows, in the same units as `x` and `y`.
     pub path: Vec<[f32; 2]>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Layer {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub hidden: bool,
-    pub code: String,
-    #[serde(default)]
-    pub params: BTreeMap<String, Param>,
-    /// Pictures the code can look up, one line per row with `#` for lit pixels and `.` for the others.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub bitmaps: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

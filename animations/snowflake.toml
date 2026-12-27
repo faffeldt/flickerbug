@@ -1,6 +1,19 @@
 width = 55
 height = 64
 duration_ms = 8000
+code = '''
+// Layer: ice
+let away = hypot(x - width * 0.5 + 0.5, y - height * 0.5 + 0.5) / width * 2.0;
+let wave = 0.5 + 0.5 * sin((away * rings - progress * 3.0) * 6.2832);
+let ice = mix(deep, bright, wave * wave);
+
+// Layer: sparks
+// Six sparks, one per corner of the star, that all follow the outline.
+let behind = fract(progress - index / leds * 6.0);
+let sparks = spark_color * pow(1.0 - behind, spark_sharpness);
+
+ice + sparks
+'''
 
 [[strips]]
 leds = 384
@@ -34,37 +47,21 @@ path = [
     [1.0, 17.32], [0.5, 16.45],
 ]
 
-[[layers]]
-name = "ice"
-code = '''
-let away = hypot(x - width * 0.5 + 0.5, y - height * 0.5 + 0.5) / width * 2.0;
-let wave = 0.5 + 0.5 * sin((away * rings - progress * 3.0) * 6.2832);
-mix(deep, bright, wave * wave)
-'''
-
-[layers.params.bright]
+[params.bright]
 keys = [{ at_ms = 0, value = "#40b0ff" }]
 
-[layers.params.deep]
+[params.deep]
 keys = [{ at_ms = 0, value = "#100840" }]
 
-[layers.params.rings]
+[params.rings]
 min = 0.5
 max = 6.0
 keys = [{ at_ms = 0, value = 2.0 }]
 
-[[layers]]
-name = "sparks"
-code = '''
-// Six sparks, one per corner of the star, that all follow the outline.
-let behind = fract(progress - index / leds * 6.0);
-below + color * pow(1.0 - behind, sharpness)
-'''
-
-[layers.params.color]
+[params.spark_color]
 keys = [{ at_ms = 0, value = "#ffffff" }]
 
-[layers.params.sharpness]
+[params.spark_sharpness]
 min = 2.0
 max = 40.0
 keys = [{ at_ms = 0, value = 12.0 }]

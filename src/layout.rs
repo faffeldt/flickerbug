@@ -130,7 +130,7 @@ mod tests {
 
     fn layout(strips: &str) -> Result<Layout, String> {
         let text =
-            format!("width = 5\nheight = 3\nduration_ms = 100\nlayers = []\nstrips = {strips}");
+            format!("width = 5\nheight = 3\nduration_ms = 100\ncode = \"\"\nstrips = {strips}");
         Layout::new(&Animation::from_toml(&text)?)
     }
 

@@ -4,7 +4,7 @@
 
 An editor for LED panel and strip animations that you and your coding agent use together.
 
-You adjust layers, params and keyframes in the browser.
+You adjust code, params and keyframes in the browser.
 Your local agent does the same over MCP and can render the animation to look at its own work.
 The result exports as plain `no_std` Rust, MP4, WebM or GIF.
 
@@ -40,8 +40,8 @@ Changes by the agent show up in the open editor at once, and Undo also reverts t
 
 ## How an animation works
 
-Each layer has a formula that runs once per LED and returns its colour.
-The formula sees the layers before it as `below`, so it decides itself how to blend.
+A formula runs once per LED and returns its colour.
+It can build the picture from several layers, each one a `let` that starts with a comment.
 Params are the values you adjust by hand: numbers or colours, constant or keyframed.
 The format, variables and functions are described in [`src/guide.md`](src/guide.md), which agents get automatically.
 
