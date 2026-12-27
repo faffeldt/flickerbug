@@ -137,7 +137,8 @@ export class Chip {
   /// Runs until the LEDs show the next frame.
   runToFrame() {
     const { frames } = this.strip;
-    while (this.strip.frames === frames) this.run(this.now + LONGEST_RUN);
+    // Stops where the signal ends, because later the next frame would seem to have started late.
+    while (this.strip.frames === frames) this.run(Math.max(this.now + 1, Math.min(this.now + LONGEST_RUN, this.#rmt.next)));
   }
 
   #budgetUntil(end) {
