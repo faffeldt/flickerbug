@@ -7,10 +7,13 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
   :root {
-    color-scheme: dark;
-    --page: #08070d; --panel: #110f1a; --field: #181524; --line: #2b2540;
-    --text: #ece9f7; --muted: #958fb0; --error: #ff7a52;
-    --pink: #ff3ea5; --violet: #b388ff; --cyan: #2de2ff; --green: #5cffb1; --amber: #ffc857;
+    color-scheme: light dark;
+    --page: light-dark(#faf9fd, #08070d); --panel: light-dark(#f1eef9, #110f1a);
+    --field: light-dark(#e7e2f4, #181524); --line: light-dark(#cfc6e6, #2b2540);
+    --text: light-dark(#1a1528, #ece9f7); --muted: light-dark(#625a7c, #958fb0);
+    --pink: light-dark(#cc0068, #ff3ea5); --violet: light-dark(#7030dc, #b388ff);
+    --cyan: light-dark(#006f85, #2de2ff); --green: light-dark(#08703f, #5cffb1);
+    --amber: light-dark(#8f5200, #ffc857); --error: light-dark(#b83200, #ff7a52);
     --accent: var(--pink);
   }
   * { box-sizing: border-box; }
@@ -166,10 +169,16 @@
     .param { grid-template-columns: 1fr; gap: 4px; }
   }
 </style>
+<script>document.documentElement.style.colorScheme = localStorage.getItem("theme") ?? "";</script>
 </head>
 <body>
 <svg hidden>
   <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="icon-sun" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="4"/>
+    <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>
+  </symbol>
+  <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20 14A8.5 8.5 0 0 1 10 4a8.5 8.5 0 1 0 10 10z"/></symbol>
   <symbol id="icon-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
   <symbol id="icon-export" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
   <symbol id="icon-agent" viewBox="0 0 24 24">
@@ -190,8 +199,7 @@
   <symbol id="icon-square" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14"/></symbol>
   <symbol id="icon-round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
   <symbol id="icon-glow" viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="4"/>
-    <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>
+    <path d="M9 18h6M10 21h4M9 15a6 6 0 1 1 6 0v3H9z"/>
   </symbol>
   <symbol id="icon-diffuser" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
   <symbol id="icon-back" viewBox="0 0 24 24"><path d="M18 5v14L8 12zM5 5v14"/></symbol>
@@ -223,6 +231,7 @@
     <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
   </button>
   <span class="grow"></span>
+  <button id="theme"><svg class="icon" aria-hidden="true"><use href="#icon-sun"/></svg></button>
   <button id="undo" title="Undo" aria-label="Undo">
     <svg class="icon" aria-hidden="true"><use href="#icon-undo"/></svg>
   </button>
@@ -463,9 +472,14 @@ function h(tag, props = {}, ...children) {
 }
 
 function iconButton(name, title, ariaLabel) {
-  const icon = document.querySelector(".icon").cloneNode(true);
-  icon.firstElementChild.setAttribute("href", `#icon-${name}`);
-  return h("button", { title, ariaLabel }, icon);
+  const button = h("button", {}, document.querySelector(".icon").cloneNode(true));
+  relabel(button, name, title, ariaLabel);
+  return button;
+}
+
+function relabel(button, icon, title, ariaLabel = title) {
+  button.querySelector("use").setAttribute("href", `#icon-${icon}`);
+  Object.assign(button, { title, ariaLabel });
 }
 
 function say(message) {
@@ -1038,8 +1052,7 @@ function setPlaying(next) {
   const isChange = playing !== next;
   playing = next;
   if (isChange) chip?.postMessage({ playing: isChipPlaying() });
-  $("play").title = $("play").ariaLabel = playing ? "Pause" : "Play";
-  $("play").querySelector("use").setAttribute("href", playing ? "#icon-pause" : "#icon-play");
+  relabel($("play"), ...playing ? ["pause", "Pause"] : ["play", "Play"]);
   stale = true;
 }
 
@@ -1246,6 +1259,20 @@ for (const button of $("effects").querySelectorAll("button")) {
     stale = true;
   };
 }
+// Follows the system until the button is used.
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => (localStorage.getItem("theme") ?? (systemTheme.matches ? "dark" : "light")) === "dark";
+function showTheme() {
+  relabel($("theme"), ...isDark() ? ["sun", "Light mode"] : ["moon", "Dark mode"]);
+}
+$("theme").onclick = () => {
+  const theme = isDark() ? "light" : "dark";
+  localStorage.setItem("theme", theme);
+  document.documentElement.style.colorScheme = theme;
+  showTheme();
+};
+systemTheme.onchange = showTheme;
+showTheme();
 $("use-gpu").onclick = () => useChip(false);
 $("use-chip").onclick = () => useChip(true);
 document.onvisibilitychange = () => chip?.postMessage({ playing: isChipPlaying() });
