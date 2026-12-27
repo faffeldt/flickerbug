@@ -14,11 +14,13 @@
   * { box-sizing: border-box; }
   body {
     margin: 0; height: 100vh; display: grid;
-    grid-template: auto minmax(0, 1fr) auto / minmax(300px, 1fr) minmax(0, 1.5fr) 260px;
+    grid-template: auto minmax(0, 1fr) auto / repeat(2, minmax(0, 1fr));
     gap: 1px; background: var(--line); color: var(--text); font: 13px/1.4 system-ui, sans-serif;
   }
   header, section { background: var(--page); padding: 10px 14px; }
-  header, #timeline { grid-column: 1 / -1; }
+  header { grid-column: 1 / -1; }
+  #editor { grid-row: 2 / 4; }
+  [hidden] { display: none !important; }
   header, .row { display: flex; align-items: center; gap: 8px; }
   header strong { color: var(--accent); margin-right: 6px; }
   .grow { flex: 1; }
@@ -35,13 +37,14 @@
   input[type=color] { padding: 1px; width: 44px; height: 26px; }
   label { color: var(--muted); }
   h2 { font-size: 15px; margin: 0; }
-  h2 b {
-    display: inline-block; width: 1.5em; margin-right: 4px; border-radius: 50%;
-    background: var(--accent); color: var(--page); font-size: 12px; line-height: 1.5; text-align: center;
+  .title-row { align-self: stretch; }
+  [role=tablist] { display: flex; gap: 4px; margin: -10px -14px 0; padding: 0 10px; border-bottom: 1px solid var(--line); }
+  [role=tab] {
+    background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+    padding: 10px; color: var(--muted); font-size: 15px;
   }
-  h3 { font-size: 13px; margin: 0; }
-  .title-row { align-self: stretch; color: var(--muted); }
-  .title-row h2 { color: var(--text); }
+  [role=tab]:hover { color: var(--text); }
+  [role=tab][aria-selected=true] { border-color: var(--accent); color: var(--text); font-weight: bold; }
   .choice { display: flex; }
   .choice button { border-radius: 0; }
   .choice button:first-child { border-radius: 5px 0 0 5px; }
@@ -51,24 +54,30 @@
   #view { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; }
   canvas { background: #000; border-radius: 6px; cursor: pointer; max-width: 100%; }
   .caption { color: var(--muted); align-self: start; }
-  .caption[hidden], #wire[hidden], #chip-status[hidden], #add-strip[hidden] { display: none; }
   #wire { flex: none; }
   #led { color: var(--muted); font-variant-numeric: tabular-nums; }
-  #animation, #device { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
-  #facts { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin: 0; }
+  #editor { display: flex; flex-direction: column; gap: 10px; }
+  [role=tabpanel] { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+  #device-panel { align-items: flex-start; }
+  #device-panel > #strips, #facts { align-self: stretch; }
+  #facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 24px; margin: 0; }
   #facts { border-top: 1px solid var(--line); padding-top: 10px; }
   #facts dt { color: var(--muted); }
-  #facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  textarea { width: 100%; flex: 1; min-height: 260px; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
+  #facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+  textarea { width: 100%; flex: 1; min-height: 0; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
   #bitmaps, #strips { display: flex; flex-direction: column; gap: 6px; }
   .strip { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 5px; background: var(--panel); }
   .strip .grow { min-width: 0; }
   #bitmaps textarea { white-space: pre; overflow: auto; line-height: 1; resize: vertical; }
   #message { color: var(--error); white-space: pre-wrap; margin: 0; font: 12px/1.4 ui-monospace, monospace; }
   #message:empty { display: none; }
-  #timeline { max-height: 34vh; padding-top: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-  .param { display: grid; grid-template-columns: 120px 270px 1fr 200px; align-items: center; gap: 12px; }
-  #timeline-head { position: sticky; top: 0; z-index: 1; padding: 10px 0 4px; background: var(--page); }
+  #timeline { max-height: 40vh; padding-top: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+  .param { display: grid; grid-template-columns: 100px 200px 1fr 30px; align-items: center; gap: 10px; }
+  #timeline-head {
+    position: sticky; top: 0; z-index: 1; padding: 10px 0 4px; background: var(--page);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  #key-tools { grid-column: span 2; }
   .param > .title { overflow: hidden; text-overflow: ellipsis; }
   .track { position: relative; height: 24px; background: var(--panel); border-radius: 4px; touch-action: none; }
   .track { overflow: clip; overflow-clip-margin: 8px; } /* Room for keys at both ends, none for the moving head. */
@@ -84,7 +93,11 @@
   pre { overflow: auto; max-height: 60vh; background: var(--page); padding: 10px; border-radius: 5px; }
   @media (max-width: 900px) {
     body { height: auto; grid-template: none / minmax(0, 1fr); }
+    #editor { grid-row: auto; }
+    #code { min-height: 260px; }
     #timeline { max-height: none; }
+    #timeline .row, #stage .row { flex-wrap: wrap; }
+    #key-tools { grid-column: auto; }
     #view { height: 70vw; flex: none; }
     header { flex-wrap: wrap; }
     .param { grid-template-columns: 1fr; gap: 4px; }
@@ -104,20 +117,44 @@
   </select>
   <button id="connect">Connect agent</button>
 </header>
-<section id="animation">
-  <div class="row title-row"><h2 class="grow"><b>1</b>Animation</h2>what to show</div>
-  <textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off"></textarea>
+<section id="editor">
+  <div role="tablist" aria-label="Editor">
+    <button role="tab" id="code-tab" aria-controls="code-panel" aria-selected="true">Code</button>
+    <button role="tab" id="bitmaps-tab" aria-controls="bitmaps-panel" aria-selected="false" tabindex="-1">Bitmaps</button>
+    <button role="tab" id="device-tab" aria-controls="device-panel" aria-selected="false" tabindex="-1">Device</button>
+  </div>
+  <div role="tabpanel" id="code-panel" aria-labelledby="code-tab">
+    <textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off"></textarea>
+  </div>
+  <div role="tabpanel" id="bitmaps-panel" aria-labelledby="bitmaps-tab" hidden>
+    <form id="add-bitmap" class="row">
+      <input name="name" placeholder="new bitmap" aria-label="New bitmap name" required size="10">
+      <button>Add</button>
+    </form>
+    <div id="bitmaps"></div>
+  </div>
+  <div role="tabpanel" id="device-panel" aria-labelledby="device-tab" hidden>
+    <div class="choice" role="group" aria-label="Kind of device">
+      <button id="use-matrix">Matrix</button>
+      <button id="use-strips">Strips</button>
+    </div>
+    <div class="row">
+      <label id="size-label"></label>
+      <input id="width" type="number" min="1" aria-label="Width"> × <input id="height" type="number" min="1" aria-label="Height">
+    </div>
+    <div id="strips"></div>
+    <button id="add-strip">Add strip</button>
+    <dl id="facts">
+      <dt>LEDs</dt><dd id="led-count"></dd>
+      <dt>Order</dt><dd id="led-order"></dd>
+      <dt title="How fast one WS2812 data line can send all LEDs">Line limit</dt><dd id="line-limit"></dd>
+    </dl>
+  </div>
   <p id="message" role="status"></p>
-  <form id="add-bitmap" class="row">
-    <h3 class="grow">Bitmaps</h3>
-    <input name="name" placeholder="new bitmap" aria-label="New bitmap name" required size="10">
-    <button>Add</button>
-  </form>
-  <div id="bitmaps"></div>
 </section>
 <section id="stage">
-  <div class="row title-row"><h2 class="grow"><b>2</b>Preview</h2>what the LEDs show</div>
-  <div class="row">
+  <div class="row title-row">
+    <h2 class="grow">Preview</h2>
     <label id="computer-label">Computed by</label>
     <div class="choice" role="group" aria-labelledby="computer-label">
       <button id="use-gpu" aria-pressed="true">This computer</button>
@@ -137,34 +174,28 @@
   <output id="chip-status" hidden title="The cycles per instruction are an estimate."></output>
   <output id="led">Click an LED to inspect it</output>
 </section>
-<section id="device">
-  <div class="row title-row"><h2 class="grow"><b>3</b>Device</h2>where it runs</div>
-  <div class="choice" role="group" aria-label="Kind of device">
-    <button id="use-matrix">Matrix</button>
-    <button id="use-strips">Strips</button>
-  </div>
-  <div class="row">
-    <label id="size-label" class="grow"></label>
-    <input id="width" type="number" min="1" aria-label="Width"> × <input id="height" type="number" min="1" aria-label="Height">
-  </div>
-  <div id="strips"></div>
-  <button id="add-strip">Add strip</button>
-  <dl id="facts">
-    <dt>LEDs</dt><dd id="led-count"></dd>
-    <dt>Order</dt><dd id="led-order"></dd>
-    <dt title="How fast one WS2812 data line can send all LEDs">Line limit</dt><dd id="line-limit"></dd>
-  </dl>
-</section>
 <section id="timeline">
-  <div id="timeline-head" class="param">
-    <h2 class="title"><b>1</b>Params</h2>
-    <form id="add-param" class="row">
-      <input name="name" placeholder="new param" aria-label="New param name" required size="10">
-      <select name="kind" aria-label="New param type"><option>number</option><option>color</option></select>
-      <button>Add</button>
-    </form>
-    <div id="ruler" class="track ruler"><div class="head"></div></div>
-    <label>Loop <input id="duration" type="number" min="20" step="100"> ms</label>
+  <div id="timeline-head">
+    <div class="row">
+      <h2>Params</h2>
+      <form id="add-param" class="row">
+        <input name="name" placeholder="new param" aria-label="New param name" required size="10">
+        <select name="kind" aria-label="New param type"><option>number</option><option>color</option></select>
+        <button>Add</button>
+      </form>
+      <span class="grow"></span>
+      <label>Loop <input id="duration" type="number" min="20" step="100"> ms</label>
+    </div>
+    <div class="param">
+      <div id="key-tools" class="row">
+        <label for="ease">Key</label>
+        <select id="ease" title="Way to the next key">
+          <option>linear</option><option>smooth</option><option>hold</option>
+        </select>
+        <button id="remove-key">Delete key</button>
+      </div>
+      <div id="ruler" class="track ruler"><div class="head"></div></div>
+    </div>
   </div>
   <div id="params" style="display: contents"></div>
 </section>
@@ -502,10 +533,6 @@ function setKey(param, value, always) {
 
 function paramRow([title, param]) {
   const track = h("div", { className: "track" });
-  const ease = h("select", { ariaLabel: `${title} easing`, title: "Way to the next key" },
-    ...["linear", "smooth", "hold"].map((value) => h("option", { value, textContent: value })));
-  const removeKey = h("button", { textContent: "Delete key" });
-  const isSelected = () => param.keys.includes(selected);
 
   function showKeys() {
     track.replaceChildren(...param.keys.map((key) => {
@@ -533,30 +560,20 @@ function paramRow([title, param]) {
       };
       return diamond;
     }), h("div", { className: "head" }));
-    ease.disabled = !isSelected();
-    ease.value = isSelected() && selected.ease || "linear";
-    removeKey.disabled = !isSelected() || param.keys.length === 1;
     showTime();
   }
 
   function select(key) {
     selected = key;
     seek(key.at_ms);
-    refreshRows.forEach((refresh) => refresh());
+    showParams();
   }
 
   function edit(value) {
     setPlaying(false);
     change(() => { selected = setKey(param, value); }, param);
-    refreshRows.forEach((refresh) => refresh());
+    showParams();
   }
-
-  ease.onchange = () => change(() => { selected.ease = ease.value; });
-  removeKey.onclick = () => {
-    change(() => { param.keys.splice(param.keys.indexOf(selected), 1); });
-    selected = null;
-    showKeys();
-  };
 
   const control = h("div", { className: "row" });
   if (isColor(param)) {
@@ -584,7 +601,7 @@ function paramRow([title, param]) {
   addKey.onclick = () => {
     setPlaying(false);
     change(() => { selected = setKey(param, keyValueAt(param, time), true); });
-    refreshRows.forEach((refresh) => refresh());
+    showParams();
   };
   control.append(addKey);
 
@@ -597,16 +614,26 @@ function paramRow([title, param]) {
   refreshRows.push(showKeys);
   return h("div", { className: "param" },
     h("span", { className: "title", textContent: title, title }), control, track,
-    h("div", { className: "row" }, ease, removeKey, remove));
+    remove);
 }
 
 let refreshRows = [];
+
+function showParams() {
+  refreshRows.forEach((refresh) => refresh());
+  const param = selectedParam();
+  $("ease").disabled = !param;
+  $("ease").value = param && selected.ease || "linear";
+  $("remove-key").disabled = !param || param.keys.length === 1;
+}
+
+const selectedParam = () => Object.values(doc.params).find((param) => param.keys.includes(selected));
 
 function renderParams() {
   updateControls = [];
   refreshRows = [];
   $("params").replaceChildren(...Object.entries(doc.params).map(paramRow));
-  refreshRows.forEach((refresh) => refresh());
+  showParams();
 }
 
 // Bitmaps
@@ -825,6 +852,34 @@ $("add-param").onsubmit = (event) => {
   event.target.reset();
   renderParams();
 };
+
+$("ease").onchange = () => change(() => { selected.ease = $("ease").value; });
+$("remove-key").onclick = () => {
+  const { keys } = selectedParam();
+  change(() => { keys.splice(keys.indexOf(selected), 1); });
+  selected = null;
+  showParams();
+};
+
+const tabs = [...document.querySelectorAll("[role=tab]")];
+function openTab(tab) {
+  for (const other of tabs) {
+    const isOpen = other === tab;
+    other.ariaSelected = isOpen;
+    other.tabIndex = isOpen ? 0 : -1;
+    $(other.getAttribute("aria-controls")).hidden = !isOpen;
+  }
+}
+tabs.forEach((tab, i) => {
+  tab.onclick = () => openTab(tab);
+  tab.onkeydown = ({ key }) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[key];
+    if (!step) return;
+    const next = tabs.at((i + step) % tabs.length);
+    openTab(next);
+    next.focus();
+  };
+});
 
 $("use-gpu").onclick = () => useChip(false);
 $("use-chip").onclick = () => useChip(true);

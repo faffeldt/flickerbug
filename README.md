@@ -38,7 +38,8 @@ Any other agent that supports MCP over HTTP can use the same address.
 
 Changes by the agent show up in the open editor at once, and Undo also reverts them.
 
-The editor has three parts: the animation, its preview and the device it runs on.
+The left half of the editor has tabs for the code, the bitmaps and the device it runs on.
+The right half shows the preview, with the params and their keyframes below it.
 
 ## How an animation works
 
