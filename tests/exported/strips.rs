@@ -125,7 +125,8 @@ pub struct Color {
 
 impl Color {
     pub fn to_rgb8(self) -> rgb::RGB8 {
-        let byte = |channel: f32| libm::roundf(clamp(channel, 0.0, 1.0) * 255.0) as u8;
+        // The conversion clamps.
+        let byte = |channel: f32| libm::roundf(channel * 255.0) as u8;
         rgb::RGB8 {
             r: byte(self.r),
             g: byte(self.g),
@@ -270,25 +271,42 @@ pub fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
 }
 
 pub fn random(x: f32, y: f32, z: f32) -> f32 {
-    let mut hash = 0x9e37_79b9_u32;
-    for value in [x, y, z] {
-        // Adding zero turns -0.0 into 0.0, which would otherwise hash differently.
-        hash = (hash ^ (value + 0.0).to_bits()).wrapping_mul(0x85eb_ca6b);
-        hash ^= hash >> 13;
-        hash = hash.wrapping_mul(0xc2b2_ae35);
-        hash ^= hash >> 16;
-    }
-    (hash >> 8) as f32 / 16_777_216.0
+    let hash = [x, y, z].into_iter().fold(HASH_START, add_to_hash);
+    random_bits(hash) as f32 * RANDOM_STEP
 }
 
+const HASH_START: u32 = 0x9e37_79b9;
+const RANDOM_STEP: f32 = 1.0 / 16_777_216.0;
+
+fn add_to_hash(hash: u32, value: f32) -> u32 {
+    // -0.0 would otherwise hash differently than 0.0.
+    let bits = if value == 0.0 { 0 } else { value.to_bits() };
+    let mut hash = (hash ^ bits).wrapping_mul(0x85eb_ca6b);
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(0xc2b2_ae35);
+    hash ^ hash >> 16
+}
+
+/// As many bits as a float can hold exactly.
+fn random_bits(hash: u32) -> i32 {
+    (hash >> 8) as i32
+}
+
+/// Blends between `random` at the corners around the position.
+/// Does as little as possible with floats and only once, because chips without an FPU are slow at that.
 pub fn noise(x: f32, y: f32, z: f32) -> f32 {
     let (x0, y0, z0) = (floor(x), floor(y), floor(z));
-    let along_x = smoothstep(0.0, 1.0, x - x0);
-    let along_y = smoothstep(0.0, 1.0, y - y0);
-    let along_z = smoothstep(0.0, 1.0, z - z0);
-    let row = |y: f32, z: f32| lerp(random(x0, y, z), random(x0 + 1.0, y, z), along_x);
-    let plane = |z: f32| lerp(row(y0, z), row(y0 + 1.0, z), along_y);
-    lerp(plane(z0), plane(z0 + 1.0), along_z)
+    let smooth = |amount: f32| amount * amount * (3.0 - (amount + amount));
+    let (along_x, along_y, along_z) = (smooth(x - x0), smooth(y - y0), smooth(z - z0));
+    let (y1, z1) = (y0 + 1.0, z0 + 1.0);
+    let columns = [x0, x0 + 1.0].map(|x| add_to_hash(HASH_START, x));
+    let [top, bottom] = [y0, y1].map(|y| columns.map(|hash| add_to_hash(hash, y)));
+    let row = |corners: [u32; 2], z: f32| {
+        let [from, to] = corners.map(|hash| random_bits(add_to_hash(hash, z)));
+        from as f32 + (to - from) as f32 * along_x
+    };
+    let plane = |z: f32| lerp(row(top, z), row(bottom, z), along_y);
+    lerp(plane(z0), plane(z1), along_z) * RANDOM_STEP
 }
 
 pub fn bitmap(rows: &[impl AsRef<str>], x: f32, y: f32) -> f32 {
