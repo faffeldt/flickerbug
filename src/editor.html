@@ -98,6 +98,24 @@
   #profile-lines .number, #profile-lines .share { text-align: right; font-variant-numeric: tabular-nums; }
   #profile-lines .number { color: var(--muted); }
   textarea { width: 100%; flex: 1; min-height: 0; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
+  /* The coloured copy lies below the transparent text and sets the height, so both scroll as one. */
+  .code {
+    flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
+  }
+  .code:focus-within { border-color: var(--violet); }
+  .code > * {
+    grid-area: 1 / 1; margin: 0; padding: 8px 10px; border: 0; background: none; overflow: hidden; max-height: none;
+    font: 13px/1.5 ui-monospace, monospace; font-variant-ligatures: none; tab-size: 4;
+    white-space: pre-wrap; overflow-wrap: break-word;
+  }
+  #code { color: transparent; caret-color: var(--cyan); outline: none; }
+  .code-comment { color: var(--muted); }
+  .code-keyword { color: var(--violet); }
+  .code-function { color: var(--cyan); }
+  .code-param { color: var(--pink); }
+  .code-variable { color: var(--green); }
+  .code-number { color: var(--amber); }
   #bitmaps, #strips { display: flex; flex-direction: column; gap: 6px; }
   .strip { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 5px; background: var(--panel); }
   .strip .grow { min-width: 0; }
@@ -111,7 +129,7 @@
     display: flex; flex-direction: column; gap: 6px;
   }
   #key-tools { grid-column: span 2; }
-  .param > .title { overflow: hidden; text-overflow: ellipsis; }
+  .param > .title { color: var(--pink); overflow: hidden; text-overflow: ellipsis; }
   .track { position: relative; height: 24px; background: var(--panel); border-radius: 4px; touch-action: none; }
   .track { overflow: clip; overflow-clip-margin: 8px; } /* Room for keys at both ends, none for the moving head. */
   .ruler { cursor: ew-resize; background: var(--field); }
@@ -127,7 +145,7 @@
   @media (max-width: 900px) {
     body { height: auto; grid-template: none / minmax(0, 1fr); }
     #editor { grid-row: auto; }
-    #code { min-height: 260px; }
+    .code { min-height: 260px; }
     #timeline { height: auto; max-height: none; }
     .divider { display: none; }
     #key-tools { grid-column: auto; }
@@ -158,7 +176,10 @@
     <button role="tab" id="profile-tab" aria-controls="profile-panel" aria-selected="false" tabindex="-1">Profile</button>
   </div>
   <div role="tabpanel" id="code-panel" aria-labelledby="code-tab">
-    <textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off"></textarea>
+    <div class="code">
+      <pre id="code-colors" aria-hidden="true"></pre>
+      <textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off"></textarea>
+    </div>
     <details id="costs">
       <summary id="cycles-per-led" title="An ESP32-C3 has this much time to compute one LED"></summary>
       <dl id="cost-list" class="facts"></dl>
@@ -277,6 +298,7 @@
 </dialog>
 <script type="module">
 import { budget, CYCLES_PER_MS, formatCount, formatFps, limits, lineMs } from "./chip/budget.js";
+import { highlight } from "./highlight.js";
 import { createView } from "./view.js";
 
 const FRAME_MS = 20;
@@ -626,7 +648,7 @@ function renderProfile({ leds, source, formula, target_fps: targetFps }, result)
   const longest = Math.max(...large.map((line) => line.cycles), firmware);
   const row = (number, text, value, detail) => h("div", {},
     h("span", { className: "number", textContent: number }),
-    h("span", {}, h("code", { textContent: text, title: text, style: { display: "block" } }),
+    h("span", {}, h("code", { title: text, style: { display: "block" } }, ...(detail === undefined ? [text] : highlighted(text))),
       ...(detail ? [h("small", { textContent: detail })] : [])),
     h("span", {}, h("div", { className: "bar", style: { width: `${value / longest * 100}%` } })),
     h("span", { className: "share", textContent: percent(value) }));
@@ -641,6 +663,15 @@ function renderProfile({ leds, source, formula, target_fps: targetFps }, result)
     row("", "Sending to the LEDs and reading the clock", firmware),
     row("", "Everything else", Math.max(rest, 0)),
   );
+}
+
+// Code
+
+const highlighted = (code) => highlight(code, new Set(Object.keys(doc.params)));
+
+function colorCode() {
+  // A last empty line only has a height if something follows it.
+  $("code-colors").replaceChildren(...highlighted($("code").value), "\n");
 }
 
 // Params
@@ -790,6 +821,7 @@ function renderParams() {
   refreshRows = [];
   $("params").replaceChildren(...Object.entries(doc.params).map(paramRow));
   showParams();
+  colorCode();
 }
 
 // Bitmaps
@@ -875,8 +907,8 @@ function render() {
   selected = null;
   renderBitmaps();
   renderDevice();
-  renderParams();
   if ($("code").value !== doc.code) $("code").value = doc.code;
+  renderParams();
   $("duration").value = doc.duration_ms;
   $("undo").disabled = !undo.length;
 }
@@ -999,7 +1031,10 @@ $("use-matrix").onclick = () => {
 };
 $("use-strips").onclick = () => { if (!doc.strips?.length) addStrip(); };
 $("add-strip").onclick = addStrip;
-$("code").oninput = () => change(() => { doc.code = $("code").value; }, "code");
+$("code").oninput = () => {
+  change(() => { doc.code = $("code").value; }, "code");
+  colorCode();
+};
 $("add-bitmap").onsubmit = (event) => {
   event.preventDefault();
   const title = event.target.elements.name.value;
@@ -1130,9 +1165,9 @@ document.onkeydown = (event) => {
   setPlaying(!playing);
 };
 
-function showText(title, text) {
+function showText(title, ...text) {
   $("text-title").textContent = title;
-  $("text").textContent = text;
+  $("text").replaceChildren(...text);
   $("text-dialog").showModal();
 }
 $("export").onchange = async () => {
@@ -1142,7 +1177,7 @@ $("export").onchange = async () => {
   if (format === "rust") {
     const response = await api(`/${target}/rust`);
     const text = await response.text();
-    if (response.ok) showText("Standalone no_std module, needs the rgb and libm crates.", text);
+    if (response.ok) showText("Standalone no_std module, needs the rgb and libm crates.", ...highlight(text));
     else say(text);
     return;
   }
