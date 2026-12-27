@@ -91,6 +91,13 @@ pub fn router(store: Arc<Store>) -> Router {
                 include_str!("view.js"),
             )),
         )
+        .route(
+            "/highlight.js",
+            get((
+                [(header::CONTENT_TYPE, "text/javascript")],
+                include_str!("highlight.js"),
+            )),
+        )
         .route("/chip/{file}", get(chip_file))
         .route(
             "/favicon.svg",
