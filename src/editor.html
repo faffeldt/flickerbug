@@ -42,11 +42,6 @@
   #wire { flex: none; }
   #led { color: var(--muted); font-variant-numeric: tabular-nums; }
   #side { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
-  #layers { display: flex; flex-direction: column; gap: 4px; }
-  .layer { padding: 2px 4px; border: 1px solid transparent; border-radius: 5px; background: var(--panel); }
-  .layer.selected { border-color: var(--accent); }
-  .layer .name { flex: 1; text-align: left; background: none; border: 0; }
-  .layer.off .name { color: var(--muted); text-decoration: line-through; }
   textarea { width: 100%; flex: 1; min-height: 180px; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
   #bitmaps, #strips { display: flex; flex-direction: column; gap: 6px; }
   #bitmaps textarea { white-space: pre; overflow: auto; line-height: 1; resize: vertical; }
@@ -109,10 +104,7 @@
   <output id="led">Click an LED to inspect it</output>
 </section>
 <section id="side">
-  <div class="row"><h2 class="grow">Layers, top first</h2><button id="add-layer">Add layer</button></div>
-  <div id="layers"></div>
-  <label class="row">Name <input id="layer-name" class="grow"></label>
-  <textarea id="code" aria-label="Layer code" spellcheck="false" autocapitalize="off"></textarea>
+  <textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off"></textarea>
   <form id="add-bitmap" class="row">
     <h2 class="grow">Bitmaps</h2>
     <input name="name" placeholder="new bitmap" aria-label="New bitmap name" required size="10">
@@ -172,7 +164,6 @@ let stale = true;
 let time = 0;
 let playing = true;
 let led = null;
-let layerIndex = 0;
 let selected = null;
 let undo = [];
 let lastChange = 0;
@@ -186,7 +177,6 @@ let chip = null; // The worker with the emulated chip, if it is the one that dra
 let chipColors = null;
 let isFlashing = false;
 
-const layer = () => doc.layers[layerIndex];
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 const isColor = (param) => typeof param.keys[0].value === "string";
 
@@ -228,7 +218,7 @@ async function refreshNames() {
 async function open(next) {
   name = next;
   doc = revision = scene = led = null;
-  layerIndex = time = changes = savedChanges = 0;
+  time = changes = savedChanges = 0;
   undo = [];
   location.hash = name;
   $("names").value = name;
@@ -248,6 +238,7 @@ async function pull() {
   if (!response.ok) return say(body);
   if (doc) undo.push(JSON.stringify(doc));
   doc = body.animation;
+  doc.params ??= {};
   revision = body.scene.revision;
   savedChanges = changes;
   lastGroup = null;
@@ -256,9 +247,9 @@ async function pull() {
   show(body.scene, doc);
 }
 
-// Keeps the layers the shader was made from, so edits of their params are visible before they are saved.
-function show(next, { width, height, layers }) {
-  scene = { ...next, width, height, layers: layers.filter((item) => !item.hidden) };
+// Keeps the params the shader was made from, so edits of them are visible before they are saved.
+function show(next, { width, height, params }) {
+  scene = { ...next, width, height, params };
   $("leds").style.width = `min(100cqw, ${width / height * 100}cqh, ${width * MAX_PITCH}px)`;
   arrange();
   try {
@@ -301,7 +292,7 @@ async function save() {
   saving = true;
   const target = name;
   const sent = changes;
-  const sentDoc = { ...doc, layers: doc.layers.filter((item) => !item.hidden) };
+  const sentDoc = { ...doc };
   try {
     const response = await put(target, { revision, animation: doc });
     const body = response.ok ? await response.json() : await response.text();
@@ -555,7 +546,7 @@ function paramRow([title, param]) {
 
   const remove = h("button", { textContent: "✕", title: "Remove param", ariaLabel: `Remove ${title}` });
   remove.onclick = () => {
-    change(() => { delete layer().params[title]; });
+    change(() => { delete doc.params[title]; });
     renderParams();
   };
   scrub(track);
@@ -570,48 +561,22 @@ let refreshRows = [];
 function renderParams() {
   updateControls = [];
   refreshRows = [];
-  $("params").replaceChildren(...Object.entries(layer()?.params ?? {}).map(paramRow));
+  $("params").replaceChildren(...Object.entries(doc.params).map(paramRow));
   refreshRows.forEach((refresh) => refresh());
 }
 
-// Layers
-
-function renderLayers() {
-  layerIndex = clamp(layerIndex, 0, Math.max(doc.layers.length - 1, 0));
-  const rows = doc.layers.map((item, i) => {
-    const button = (textContent, title, onclick, disabled = false) =>
-      h("button", { textContent, title, ariaLabel: `${title}: ${item.name}`, onclick, disabled });
-    const move = (to) => () => {
-      change(() => { doc.layers.splice(to, 0, ...doc.layers.splice(i, 1)); });
-      layerIndex = to;
-      render();
-    };
-    return h("div", { className: `row layer ${i === layerIndex ? "selected" : ""} ${item.hidden ? "off" : ""}` },
-      h("button", { className: "name", textContent: item.name, onclick: () => { layerIndex = i; render(); } }),
-      button(item.hidden ? "Show" : "Hide", item.hidden ? "Show" : "Hide", () => {
-        change(() => { item.hidden = !item.hidden; });
-        renderLayers();
-      }),
-      button("↑", "Move up", move(i + 1), i === doc.layers.length - 1),
-      button("↓", "Move down", move(i - 1), i === 0),
-      button("✕", "Delete layer", () => {
-        change(() => { doc.layers.splice(i, 1); });
-        render();
-      }));
-  });
-  $("layers").replaceChildren(...rows.reverse());
-}
+// Bitmaps and strips
 
 function renderBitmaps() {
-  $("bitmaps").replaceChildren(...Object.entries(layer()?.bitmaps ?? {}).map(([title, value]) => {
+  $("bitmaps").replaceChildren(...Object.entries(doc.bitmaps ?? {}).map(([title, value]) => {
     const rows = h("textarea", {
       value, ariaLabel: `${title} bitmap`, spellcheck: false, rows: Math.min(value.split("\n").length, 16),
       style: { minHeight: "0", flex: "none" },
     });
-    rows.oninput = () => change(() => { layer().bitmaps[title] = rows.value; }, rows);
+    rows.oninput = () => change(() => { doc.bitmaps[title] = rows.value; }, rows);
     const remove = h("button", { textContent: "✕", title: "Remove bitmap", ariaLabel: `Remove ${title}` });
     remove.onclick = () => {
-      change(() => { delete layer().bitmaps[title]; });
+      change(() => { delete doc.bitmaps[title]; });
       renderBitmaps();
     };
     return h("div", {}, h("div", { className: "row" }, h("span", { className: "grow", textContent: title }), remove), rows);
@@ -643,14 +608,10 @@ function renderStrips() {
 
 function render() {
   selected = null;
-  renderLayers();
   renderBitmaps();
   renderStrips();
   renderParams();
-  const current = layer();
-  $("layer-name").disabled = $("code").disabled = !current;
-  $("layer-name").value = current?.name ?? "";
-  if ($("code").value !== (current?.code ?? "")) $("code").value = current?.code ?? "";
+  if ($("code").value !== doc.code) $("code").value = doc.code;
   $("width").value = doc.width;
   $("height").value = doc.height;
   $("duration").value = doc.duration_ms;
@@ -697,11 +658,9 @@ function showTime() {
 
 function draw() {
   const params = {};
-  scene.layers.forEach((item, i) => {
-    for (const [title, param] of Object.entries(item.params)) {
-      params[`layer${i}_${title.replaceAll("_", "U")}`] = valueAt(param, at());
-    }
-  });
+  for (const [title, param] of Object.entries(scene.params)) {
+    params[`param_${title.replaceAll("_", "U")}`] = valueAt(param, at());
+  }
   const colors = chip && (chipColors?.length === scene.leds * 4 ? chipColors : new Uint8Array(scene.leds * 4));
   const frame = { t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led, colors };
   const [color] = panes.map(({ view, shown }) => shown && view?.draw({ ...frame, shown }));
@@ -748,9 +707,9 @@ $("create").onclick = () => {
 $("new-dialog").onclose = async () => {
   if ($("new-dialog").returnValue !== "create") return;
   const created = $("new-name").value;
-  const code = "below + color * (0.5 + 0.5 * sin((progress + x / width) * 6.2832))\n";
+  const code = "color * (0.5 + 0.5 * sin((progress + x / width) * 6.2832))\n";
   const params = { color: { keys: [{ at_ms: 0, value: "#ff8800" }] } };
-  const animation = { width: 16, height: 16, duration_ms: 2000, layers: [{ name: "wave", code, params }] };
+  const animation = { width: 16, height: 16, duration_ms: 2000, code, params };
   const response = await put(created, { revision: null, animation });
   if (!response.ok) return say(response.status === 409 ? `${created} already exists.` : await response.text());
   await refreshNames();
@@ -776,32 +735,23 @@ $("add-strip").onclick = () => {
   change(() => { doc.strips = [...doc.strips ?? [], { leds, path }]; });
   renderStrips();
 };
-$("layer-name").oninput = () => {
-  change(() => { layer().name = $("layer-name").value; }, "name");
-  renderLayers();
-};
-$("code").oninput = () => change(() => { layer().code = $("code").value; }, "code");
-$("add-layer").onclick = () => {
-  change(() => { doc.layers.push({ name: `layer ${doc.layers.length + 1}`, code: "below\n", params: {} }); });
-  layerIndex = doc.layers.length - 1;
-  render();
-};
+$("code").oninput = () => change(() => { doc.code = $("code").value; }, "code");
 $("add-bitmap").onsubmit = (event) => {
   event.preventDefault();
   const title = event.target.elements.name.value;
-  if (!layer() || layer().bitmaps?.[title]) return say("This bitmap cannot be added.");
+  if (doc.bitmaps?.[title]) return say("This bitmap cannot be added.");
   const smiley = ".#.#.\n.....\n#...#\n.###.\n";
-  change(() => { layer().bitmaps = { ...layer().bitmaps, [title]: smiley }; });
+  change(() => { doc.bitmaps = { ...doc.bitmaps, [title]: smiley }; });
   event.target.reset();
   renderBitmaps();
 };
 $("add-param").onsubmit = (event) => {
   event.preventDefault();
   const form = event.target.elements;
-  if (!layer() || layer().params[form.name.value]) return say("This param cannot be added.");
+  if (doc.params[form.name.value]) return say("This param cannot be added.");
   const value = form.kind.value === "color" ? "#ffffff" : 0.5;
   const limits = form.kind.value === "color" ? {} : { min: 0, max: 1 };
-  change(() => { layer().params[form.name.value] = { ...limits, keys: [{ at_ms: 0, value }] }; });
+  change(() => { doc.params[form.name.value] = { ...limits, keys: [{ at_ms: 0, value }] }; });
   event.target.reset();
   renderParams();
 };

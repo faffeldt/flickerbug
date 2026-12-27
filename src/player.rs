@@ -14,12 +14,11 @@ use crate::{
 pub const FRAME_MS: u32 = 20;
 const MAX_DURATION_MS: u32 = 60_000;
 
-/// The first four differ per LED.
-pub const VARIABLES: [(&str, Type); 9] = [
+/// The first three differ per LED.
+pub const VARIABLES: [(&str, Type); 8] = [
     ("x", Type::Number),
     ("y", Type::Number),
     ("index", Type::Number),
-    ("below", Type::Color),
     ("width", Type::Number),
     ("height", Type::Number),
     ("leds", Type::Number),
@@ -36,11 +35,6 @@ fn is_free_name(name: &str) -> bool {
 pub struct Player {
     pub layout: Layout,
     pub duration_ms: u32,
-    /// Without the hidden ones.
-    pub layers: Vec<Layer>,
-}
-
-pub struct Layer {
     pub formula: Formula,
     pub params: Vec<(String, Track)>,
 }
@@ -61,77 +55,56 @@ impl Player {
             ));
         }
 
-        let mut layers = Vec::new();
-        for layer in &animation.layers {
-            let in_layer = |error: String| format!("layer {:?}: {error}", layer.name);
-            let mut variables = VARIABLES.to_vec();
-            let mut params = Vec::new();
-            for (name, param) in &layer.params {
-                let track = Track::new(name, param).map_err(in_layer)?;
-                variables.push((name, track.kind()));
-                params.push((name.clone(), track));
+        let mut variables = VARIABLES.to_vec();
+        let mut params = Vec::new();
+        for (name, param) in &animation.params {
+            let track = Track::new(name, param)?;
+            variables.push((name, track.kind()));
+            params.push((name.clone(), track));
+        }
+        for (name, rows) in &animation.bitmaps {
+            if !is_free_name(name) || animation.params.contains_key(name) {
+                return Err(format!("bitmap {name:?}: {NAME_RULE}"));
             }
-            for (name, rows) in &layer.bitmaps {
-                if !is_free_name(name) || layer.params.contains_key(name) {
-                    return Err(in_layer(format!("bitmap {name:?}: {NAME_RULE}")));
-                }
-                if rows.contains(|pixel| !matches!(pixel, '#' | '.' | '\n')) {
-                    return Err(in_layer(format!(
-                        "bitmap {name:?}: only use # and . in rows"
-                    )));
-                }
-            }
-            let formula =
-                Formula::compile(&layer.code, &variables, &layer.bitmaps).map_err(in_layer)?;
-            if !layer.hidden {
-                layers.push(Layer { formula, params });
+            if rows.contains(|pixel| !matches!(pixel, '#' | '.' | '\n')) {
+                return Err(format!("bitmap {name:?}: only use # and . in rows"));
             }
         }
+        let formula = Formula::compile(&animation.code, &variables, &animation.bitmaps)
+            .map_err(|error| format!("code: {error}"))?;
         Ok(Self {
             layout,
             duration_ms,
-            layers,
+            formula,
+            params,
         })
     }
 
     pub fn frame(&self, t_ms: u32) -> Vec<RGB8> {
         let t_ms = (t_ms % self.duration_ms) as f32;
         let number = |value: f32| Value::Number([value; LANES]);
-        let black = [runtime::rgb(0.0, 0.0, 0.0); LANES];
-        let mut layers: Vec<(&Formula, Vec<Value>)> = self
-            .layers
-            .iter()
-            .map(|layer| {
-                let mut variables = vec![
-                    number(0.0),
-                    number(0.0),
-                    number(0.0),
-                    Value::Color(black),
-                    number(self.layout.width as f32),
-                    number(self.layout.height as f32),
-                    number(self.layout.leds as f32),
-                    number(t_ms / 1000.0),
-                    number(t_ms / self.duration_ms as f32),
-                ];
-                variables.extend(layer.params.iter().map(|(_, track)| track.at(t_ms)));
-                (&layer.formula, layer.formula.memory(variables))
-            })
-            .collect();
+        let mut variables = vec![
+            number(0.0),
+            number(0.0),
+            number(0.0),
+            number(self.layout.width as f32),
+            number(self.layout.height as f32),
+            number(self.layout.leds as f32),
+            number(t_ms / 1000.0),
+            number(t_ms / self.duration_ms as f32),
+        ];
+        variables.extend(self.params.iter().map(|(_, track)| track.at(t_ms)));
+        let mut memory = self.formula.memory(variables);
 
         let mut leds = vec![RGB8::default(); self.layout.leds];
         for (chunk, leds) in leds.chunks_mut(LANES).enumerate() {
             // The last chunk repeats its last LED to fill all lanes.
             let index: [usize; LANES] = from_fn(|lane| chunk * LANES + lane.min(leds.len() - 1));
             let position = index.map(|led| self.layout.position(led));
-            let mut below = black;
-            for (formula, memory) in &mut layers {
-                memory[0] = Value::Number(position.map(|[x, _]| x));
-                memory[1] = Value::Number(position.map(|[_, y]| y));
-                memory[2] = Value::Number(index.map(|led| led as f32));
-                memory[3] = Value::Color(below);
-                below = formula.eval(memory);
-            }
-            for (led, color) in leds.iter_mut().zip(below) {
+            memory[0] = Value::Number(position.map(|[x, _]| x));
+            memory[1] = Value::Number(position.map(|[_, y]| y));
+            memory[2] = Value::Number(index.map(|led| led as f32));
+            for (led, color) in leds.iter_mut().zip(self.formula.eval(&mut memory)) {
                 *led = color.to_rgb8();
             }
         }

@@ -2,6 +2,10 @@
 width = 30
 height = 12
 duration_ms = 1000
+code = '''
+let glow = fract(index / leds - progress);
+if y > 5.0 { hsv(x / width, 1.0, glow) } else { rgb(glow, y / height, 0.2) }
+'''
 
 [[strips]]
 leds = 70
@@ -11,9 +15,3 @@ path = [[0.0, 0.0], [29.0, 0.0], [29.0, 11.0]]
 leds = 9
 path = [[2.5, 9.0], [20.0, 3.5]]
 
-[[layers]]
-name = "chase"
-code = '''
-let glow = fract(index / leds - progress);
-if y > 5.0 { hsv(x / width, 1.0, glow) } else { rgb(glow, y / height, 0.2) }
-'''

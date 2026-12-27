@@ -8,16 +8,19 @@ An animation is a TOML file:
 width = 16
 height = 16
 duration_ms = 2000
-
-[[layers]]
-name = "ring"
 code = '''
+// Layer: backdrop
+let backdrop = backdrop_color * (1.0 - y / height);
+
+// Layer: ring
 let distance = hypot(x - 7.5, y - 7.5);
 let glow = 1.0 - smoothstep(0.0, thickness, abs(distance - radius));
-below + color * glow
+let ring = ring_color * glow;
+
+backdrop + ring
 '''
 
-[layers.params.radius]
+[params.radius]
 min = 0.0
 max = 12.0
 keys = [
@@ -25,17 +28,24 @@ keys = [
   { at_ms = 2000, value = 12.0 },
 ]
 
-[layers.params.thickness]
+[params.thickness]
 min = 0.5
 max = 4.0
 keys = [{ at_ms = 0, value = 1.5 }]
 
-[layers.params.color]
+[params.backdrop_color]
+keys = [{ at_ms = 0, value = "#081030" }]
+
+[params.ring_color]
 keys = [{ at_ms = 0, value = "#ff8800" }]
 ```
 
 - `code` runs once per LED and must end with a Color.
-- Layers run in order. `below` is the colour so far, so a layer decides itself how it blends.
+- `code`, `width`, `height` and `duration_ms` come before everything in brackets.
+- Build a picture from layers: compute each one as a colour with its own `let`, then combine them at the end.
+  Add colours to blend light, use `mix` or `if` to cover what is behind.
+  Start each layer with a comment like `// Layer: ring`.
+  Put its steps in a block, `let ring = { ... };`, if they need names that another layer also uses.
 - Params are the knobs the person sees as sliders, colour pickers and keyframes.
   Put everything worth tweaking there, with a useful `min` and `max`.
 - One key is a constant. `ease` shapes the way to the next key: `linear` (default), `smooth` or `hold`.
@@ -43,7 +53,7 @@ keys = [{ at_ms = 0, value = "#ff8800" }]
   `cat(x - 3.0, y)` is 1.0 on a `#` and 0.0 on a `.` or outside. Use one bitmap per pose to animate a sprite.
 
   ```toml
-  [layers.bitmaps]
+  [bitmaps]
   cat = '''
   #...#
   #####
@@ -52,7 +62,7 @@ keys = [{ at_ms = 0, value = "#ff8800" }]
   '''
   ```
 - Without `[[strips]]` the LEDs fill the panel. A straight strip is a panel with `height = 1`.
-  For LEDs in any other shape, list the strips in the order of the data line, before the layers:
+  For LEDs in any other shape, list the strips in the order of the data line, after the code:
 
   ```toml
   [[strips]]
@@ -64,7 +74,6 @@ keys = [{ at_ms = 0, value = "#ff8800" }]
   Points use the same units as `x` and `y` and lie between 0 and `width - 1` or `height - 1`.
   For a ring, use many short lines and end one LED before the first point.
 - To loop without a jump, the state at `duration_ms` must match the state at 0.
-- `hidden = true` turns a layer off.
 
 `code` is a small subset of Rust: `let`, `if`/`else`, arithmetic, comparisons, `&&`, `||`, `!` and the functions below.
 Numbers need a decimal point: `16.0`, not `16`.
@@ -77,6 +86,5 @@ Variables:
 - `leds`: number of LEDs
 - `t`: seconds since the loop started
 - `progress`: 0..1 through the loop
-- `below`: colour from the layers before this one
 
 Functions:

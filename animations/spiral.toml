@@ -1,6 +1,22 @@
 width = 41
 height = 41
 duration_ms = 6000
+code = '''
+// Layer: galaxy
+// Arms by direction, so they only look connected in the arranged view.
+let turn = atan2(y - 20.0, x - 20.0) / 6.2832;
+let away = hypot(x - 20.0, y - 20.0) / 20.0;
+let arm = 0.5 + 0.5 * cos((turn * floor(arms) + away * twist - progress * 2.0) * 6.2832);
+let galaxy = hsv(hue + away * 0.4, 1.0, brightness * arm * arm);
+
+// Layer: comet
+// Along the wire from the centre to the end, dark before the loop starts again.
+let behind = progress * (leds + comet_tail) - index;
+let glow = if behind >= 0.0 { clamp(1.0 - behind / comet_tail, 0.0, 1.0) } else { 0.0 };
+let comet = comet_color * glow * glow;
+
+galaxy + comet
+'''
 
 [[strips]]
 leds = 346
@@ -24,49 +40,30 @@ path = [
     [20.0, 0.9], [24.98, 1.41], [29.7, 3.2], [33.82, 6.18], [37.06, 10.15], [39.17, 14.86], [40.0, 20.0],
 ]
 
-[[layers]]
-name = "galaxy"
-code = '''
-// Arms by direction, so they only look connected in the arranged view.
-let turn = atan2(y - 20.0, x - 20.0) / 6.2832;
-let away = hypot(x - 20.0, y - 20.0) / 20.0;
-let arm = 0.5 + 0.5 * cos((turn * floor(arms) + away * twist - progress * 2.0) * 6.2832);
-hsv(hue + away * 0.4, 1.0, brightness * arm * arm)
-'''
-
-[layers.params.arms]
+[params.arms]
 min = 1.0
 max = 6.0
 keys = [{ at_ms = 0, value = 3.0 }]
 
-[layers.params.brightness]
+[params.brightness]
 min = 0.0
 max = 1.0
 keys = [{ at_ms = 0, value = 0.6 }]
 
-[layers.params.hue]
+[params.hue]
 min = 0.0
 max = 1.0
 keys = [{ at_ms = 0, value = 0.55 }]
 
-[layers.params.twist]
+[params.twist]
 min = -3.0
 max = 3.0
 keys = [{ at_ms = 0, value = 1.2 }]
 
-[[layers]]
-name = "comet"
-code = '''
-// Along the wire from the centre to the end, dark before the loop starts again.
-let behind = progress * (leds + tail) - index;
-let glow = if behind >= 0.0 { clamp(1.0 - behind / tail, 0.0, 1.0) } else { 0.0 };
-below + color * glow * glow
-'''
-
-[layers.params.color]
+[params.comet_color]
 keys = [{ at_ms = 0, value = "#ffe0a0" }]
 
-[layers.params.tail]
+[params.comet_tail]
 min = 5.0
 max = 150.0
 keys = [{ at_ms = 0, value = 50.0 }]
