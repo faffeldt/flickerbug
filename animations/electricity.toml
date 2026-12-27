@@ -1,6 +1,6 @@
 width = 33
 height = 33
-duration_ms = 12000
+duration_ms = 24000
 target_fps = 30
 code = '''
 // The bitmaps hold 12 simulated discharges next to each other, tools/simulate-electricity.mjs makes them.
@@ -141,39 +141,63 @@ keys = [{ at_ms = 0, value = 0.6 }]
 [params.first_color]
 keys = [
   { at_ms = 0, value = "#ff2626", ease = "hold" },
-  { at_ms = 1500, value = "#ffad26", ease = "hold" },
-  { at_ms = 3000, value = "#c0ff26", ease = "hold" },
-  { at_ms = 4500, value = "#3dff26", ease = "hold" },
-  { at_ms = 6000, value = "#26ffbf", ease = "hold" },
-  { at_ms = 7500, value = "#267cff", ease = "hold" },
-  { at_ms = 9000, value = "#7c26ff", ease = "hold" },
-  { at_ms = 10500, value = "#ff26c0", ease = "hold" },
+  { at_ms = 1500, value = "#f1ff26", ease = "hold" },
+  { at_ms = 3000, value = "#26ff46", ease = "hold" },
+  { at_ms = 4500, value = "#26d3ff", ease = "hold" },
+  { at_ms = 6000, value = "#7126ff", ease = "hold" },
+  { at_ms = 7500, value = "#ff268d", ease = "hold" },
+  { at_ms = 9000, value = "#ffb626", ease = "hold" },
+  { at_ms = 10500, value = "#48ff26", ease = "hold" },
+  { at_ms = 12000, value = "#26fff3", ease = "hold" },
+  { at_ms = 13500, value = "#2926ff", ease = "hold" },
+  { at_ms = 15000, value = "#ff26d1", ease = "hold" },
+  { at_ms = 16500, value = "#ff7e26", ease = "hold" },
+  { at_ms = 18000, value = "#79ff26", ease = "hold" },
+  { at_ms = 19500, value = "#26ffb9", ease = "hold" },
+  { at_ms = 21000, value = "#2650ff", ease = "hold" },
+  { at_ms = 22500, value = "#ec26ff", ease = "hold" },
 ]
 
 [params.second_color]
 keys = [
-  { at_ms = 0, value = "#ff26ab", ease = "hold" },
-  { at_ms = 500, value = "#ff4826", ease = "hold" },
-  { at_ms = 2000, value = "#ffea26", ease = "hold" },
-  { at_ms = 3500, value = "#afff26", ease = "hold" },
-  { at_ms = 5000, value = "#26ff31", ease = "hold" },
-  { at_ms = 6500, value = "#26f0ff", ease = "hold" },
-  { at_ms = 8000, value = "#2661ff", ease = "hold" },
-  { at_ms = 9500, value = "#b426ff", ease = "hold" },
-  { at_ms = 11000, value = "#ff26ab", ease = "hold" },
+  { at_ms = 0, value = "#ff26c5", ease = "hold" },
+  { at_ms = 500, value = "#ff6e26", ease = "hold" },
+  { at_ms = 2000, value = "#9eff26", ease = "hold" },
+  { at_ms = 3500, value = "#26ff87", ease = "hold" },
+  { at_ms = 5000, value = "#268bff", ease = "hold" },
+  { at_ms = 6500, value = "#cd26ff", ease = "hold" },
+  { at_ms = 8000, value = "#ff2648", ease = "hold" },
+  { at_ms = 9500, value = "#f7ff26", ease = "hold" },
+  { at_ms = 11000, value = "#26ff47", ease = "hold" },
+  { at_ms = 12500, value = "#26c1ff", ease = "hold" },
+  { at_ms = 14000, value = "#7926ff", ease = "hold" },
+  { at_ms = 15500, value = "#ff267a", ease = "hold" },
+  { at_ms = 17000, value = "#ffd826", ease = "hold" },
+  { at_ms = 18500, value = "#26ff31", ease = "hold" },
+  { at_ms = 20000, value = "#26feff", ease = "hold" },
+  { at_ms = 21500, value = "#5126ff", ease = "hold" },
+  { at_ms = 23000, value = "#ff26c5", ease = "hold" },
 ]
 
 [params.third_color]
 keys = [
-  { at_ms = 0, value = "#ff2663", ease = "hold" },
-  { at_ms = 1000, value = "#ff8126", ease = "hold" },
-  { at_ms = 2500, value = "#d5ff26", ease = "hold" },
-  { at_ms = 4000, value = "#60ff26", ease = "hold" },
-  { at_ms = 5500, value = "#26ff8c", ease = "hold" },
-  { at_ms = 7000, value = "#26bcff", ease = "hold" },
-  { at_ms = 8500, value = "#2b26ff", ease = "hold" },
-  { at_ms = 10000, value = "#fb26ff", ease = "hold" },
-  { at_ms = 11500, value = "#ff2663", ease = "hold" },
+  { at_ms = 0, value = "#ff2679", ease = "hold" },
+  { at_ms = 1000, value = "#ffc026", ease = "hold" },
+  { at_ms = 2500, value = "#49ff26", ease = "hold" },
+  { at_ms = 4000, value = "#26ffe2", ease = "hold" },
+  { at_ms = 5500, value = "#262bff", ease = "hold" },
+  { at_ms = 7000, value = "#ff26e2", ease = "hold" },
+  { at_ms = 8500, value = "#ff5a26", ease = "hold" },
+  { at_ms = 10000, value = "#9eff26", ease = "hold" },
+  { at_ms = 11500, value = "#26ff9f", ease = "hold" },
+  { at_ms = 13000, value = "#2680ff", ease = "hold" },
+  { at_ms = 14500, value = "#d026ff", ease = "hold" },
+  { at_ms = 16000, value = "#ff3126", ease = "hold" },
+  { at_ms = 17500, value = "#d7ff26", ease = "hold" },
+  { at_ms = 19000, value = "#26ff74", ease = "hold" },
+  { at_ms = 20500, value = "#269eff", ease = "hold" },
+  { at_ms = 22000, value = "#9b26ff", ease = "hold" },
+  { at_ms = 23500, value = "#ff2679", ease = "hold" },
 ]
 
 [bitmaps]
