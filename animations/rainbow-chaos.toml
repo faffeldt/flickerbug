@@ -2,16 +2,19 @@ width = 256
 height = 32
 duration_ms = 14000
 code = '''
-// Layer: glitch, shifts single rows of everything that follows sideways
-let column = {
-    let band = floor(y / 3.0);
-    let moment = floor(progress * 56.0);
-    if random(band, moment, 1.0) < chaos * 0.08 {
-        let shift = floor((random(band, moment, 2.0) - 0.5) * 40.0);
-        x + shift
-    } else {
-        x
-    }
+// Layer: tv glitch, first part. Now and then the picture slips like on an old tube: a tear rolls down and drags
+// the lines around it sideways, for everything that follows. The static comes at the end.
+let second = progress * 14.0;
+let slip = fract(second) * 1.4;
+let is_slipping = slip < 1.0 && random(floor(second), 1.0, 136.0) < chaos * 0.8;
+let tear = if is_slipping { slip * (height + 20.0) - 10.0 } else { -100.0 };
+let torn = max(0.0, 1.0 - abs(y - tear) * 0.1);
+let tick = floor(progress * 420.0);
+let column = if torn > 0.0 {
+    let jitter = (random(y, tick, 2.0) - 0.5) * 8.0 * torn;
+    x + floor(torn * torn * torn * 30.0 + jitter)
+} else {
+    x
 };
 
 // Layer: plasma, noise that bends waves of colour. The chip is faster at sines within one turn, hence the fract.
@@ -311,18 +314,38 @@ let winkekatzen = {
 };
 
 // Layer: sparkles, small strobing crosses in front of everything
-let cell_x = floor(column / 12.0);
-let cell_y = floor(y / 11.0);
-let flash = progress * 42.0 + random(cell_x, cell_y, 10.0);
-let burst = floor(flash) % 42.0;
-if random(cell_x, cell_y, burst) < sparkle_density * chaos {
-    let away_x = abs(column - cell_x * 12.0 - 2.0 - floor(random(cell_x, burst, 11.0) * 8.0));
-    let away_y = abs(y - cell_y * 11.0 - 2.0 - floor(random(cell_y, burst, 12.0) * 7.0));
-    let cross = max(0.0, 1.0 - away_x * away_y - (away_x + away_y) * 0.3);
-    let strobe = exp(-fract(flash) * 3.0);
-    winkekatzen + hsv(random(cell_x, cell_y, burst + 50.0), 0.4, 1.4 * cross * strobe)
+let sparkles = {
+    let cell_x = floor(column / 12.0);
+    let cell_y = floor(y / 11.0);
+    let flash = progress * 42.0 + random(cell_x, cell_y, 10.0);
+    let burst = floor(flash) % 42.0;
+    if random(cell_x, cell_y, burst) < sparkle_density * chaos {
+        let away_x = abs(column - cell_x * 12.0 - 2.0 - floor(random(cell_x, burst, 11.0) * 8.0));
+        let away_y = abs(y - cell_y * 11.0 - 2.0 - floor(random(cell_y, burst, 12.0) * 7.0));
+        let cross = max(0.0, 1.0 - away_x * away_y - (away_x + away_y) * 0.3);
+        let strobe = exp(-fract(flash) * 3.0);
+        winkekatzen + hsv(random(cell_x, cell_y, burst + 50.0), 0.4, 1.4 * cross * strobe)
+    } else {
+        winkekatzen
+    }
+};
+
+// Layer: tv glitch, second part. Streaks of static, and stripes of red, green and blue phosphor on every other line.
+if torn > 0.0 {
+    let grain = random(floor((x + 5.0 * random(y, tick, 3.0)) / 3.0), y, tick);
+    let snow = if grain < torn * 0.6 { torn * (0.3 + grain) } else { 0.0 };
+    let stripe = x % 3.0;
+    let phosphor = if stripe == 0.0 {
+        rgb(1.0, 0.1, 0.2)
+    } else if stripe == 1.0 {
+        rgb(0.1, 1.0, 0.3)
+    } else {
+        rgb(0.2, 0.3, 1.0)
+    };
+    let line = if y % 2.0 == 0.0 { 1.0 } else { 0.35 };
+    sparkles * (1.0 - torn * (1.0 - line)) + phosphor * (torn * line * 0.35) + rgb(0.9, 1.0, 1.0) * snow
 } else {
-    winkekatzen
+    sparkles
 }
 '''
 
