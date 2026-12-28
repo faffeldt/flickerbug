@@ -59,6 +59,9 @@ mise trust
 mise dev
 ```
 
+The first start downloads and bundles [CodeMirror](https://codemirror.net), the code editor.
+To use `cargo build` or `cargo test` directly, run `mise vendor` once before.
+
 Open <http://localhost:4242>.
 The browser has to support WebGL 2 and WebAssembly JSPI, as Chrome and Edge do since version 137.
 
@@ -192,4 +195,3 @@ For another chip, add a module next to that file.
 ## License
 
 [MIT](LICENSE).
-The editor bundles CodeMirror and other packages under [their own MIT licenses](vendor/codemirror/LICENSES.txt).

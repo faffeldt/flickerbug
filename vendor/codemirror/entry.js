@@ -1,4 +1,4 @@
-// What the editor uses of CodeMirror. `mise run vendor` bundles it, so running flickerbug needs no packages.
+// What the editor uses of CodeMirror. `mise vendor` bundles it, and `mise dev` does so on its own when needed.
 
 export { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 export { defaultKeymap, history, historyKeymap, indentWithTab, undo, undoDepth } from "@codemirror/commands";
