@@ -170,11 +170,10 @@ pub const fn strip_leds(strips: &[Strip]) -> usize {
 #[macro_export]
 macro_rules! panel {
     ($width:expr, $height:expr $(,)?) => {{
-        const WIDTH: usize = $width as usize;
-        const HEIGHT: usize = $height as usize;
-        const LEDS: usize = $crate::panel_leds(WIDTH, HEIGHT);
-        static MEMORY: $crate::Memory<LEDS, 0> = $crate::Memory::new();
-        MEMORY.take(WIDTH, HEIGHT, &[])
+        // The animation can have constants with any other name, and use them here.
+        static __MEMORY: $crate::Memory<{ $crate::panel_leds($width as usize, $height as usize) }, 0> =
+            $crate::Memory::new();
+        __MEMORY.take($width as usize, $height as usize, &[])
     }};
 }
 
@@ -196,13 +195,10 @@ macro_rules! panel {
 #[macro_export]
 macro_rules! strips {
     ($width:expr, $height:expr, $strips:expr $(,)?) => {{
-        const WIDTH: usize = $width as usize;
-        const HEIGHT: usize = $height as usize;
-        const _: usize = $crate::panel_leds(WIDTH, HEIGHT);
-        const STRIPS: &[$crate::Strip] = &$strips;
-        const LEDS: usize = $crate::strip_leds(STRIPS);
-        static MEMORY: $crate::Memory<LEDS, LEDS> = $crate::Memory::new();
-        MEMORY.take(WIDTH, HEIGHT, STRIPS)
+        const _: usize = $crate::panel_leds($width as usize, $height as usize);
+        static __MEMORY: $crate::Memory<{ $crate::strip_leds(&$strips) }, { $crate::strip_leds(&$strips) }> =
+            $crate::Memory::new();
+        __MEMORY.take($width as usize, $height as usize, const { &$strips })
     }};
 }
 
