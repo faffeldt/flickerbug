@@ -1,15 +1,15 @@
-// Simulates how electricity creeps across the panel and writes it into the bitmaps of animations/electricity.toml:
+// Simulates how electricity creeps across the panel and writes it into the bitmaps at the end of animations/electricity.rs:
 //
 //     node tools/simulate-electricity.mjs
 //
-// Formulas have no memory between frames, so they cannot grow a discharge themselves.
+// Growing a discharge takes far too long for an animation that a chip should show.
 // This is the dielectric breakdown model of Niemeyer, Pietronero and Wiesmann: solve the electric field around the
 // discharge, let it grow at a random spot where a strong field makes that likely, and repeat until it hits the
 // opposite edge.
 
 import { readFileSync, writeFileSync } from "node:fs";
 
-const FILE = new URL("../animations/electricity.toml", import.meta.url);
+const FILE = new URL("../animations/electricity.rs", import.meta.url);
 const LEDS = 33;
 const EDGES = [0, 2, 1, 3, 2, 0, 3, 1, 0, 3, 2, 1]; // Where each strike starts: top, right, bottom or left.
 const BRANCHING = 1.5; // Lower values branch more.
@@ -113,16 +113,16 @@ function bitmaps(name, strikes, bits, number) {
         .map((led) => (Math.round(number(led) * highest) & bit ? "#" : "."))
         .join(""),
     );
-    return `${name}_${bit} = '''\n${rows.join("\n")}\n'''\n`;
+    return `\nconst ${name}_${bit}: &[&str] = &[\n${rows.map((row) => `    "${row}",\n`).join("")}];\n`;
   });
 }
 
 const strikes = EDGES.map((edge, i) => strike(edge, i + 1));
 const pictures = [
-  ...bitmaps("arrival", strikes, 6, ({ arrival }) => arrival),
-  // The formula squares this. Lit LEDs have at least 8, so creep_8 alone tells which ones are.
-  ...bitmaps("creep", strikes, 4, ({ creep }) => Math.sqrt(creep)),
-  ...bitmaps("direct", strikes, 1, ({ direct }) => direct),
+  ...bitmaps("ARRIVAL", strikes, 6, ({ arrival }) => arrival),
+  // The animation squares this. Lit LEDs have at least 8, so CREEP_8 alone tells which ones are.
+  ...bitmaps("CREEP", strikes, 4, ({ creep }) => Math.sqrt(creep)),
+  ...bitmaps("DIRECT", strikes, 1, ({ direct }) => direct),
 ];
-const [animation] = readFileSync(FILE, "utf8").split("\n[bitmaps]\n");
-writeFileSync(FILE, `${animation}\n[bitmaps]\n${pictures.join("")}`);
+const [animation] = readFileSync(FILE, "utf8").split("\nconst ARRIVAL_32:");
+writeFileSync(FILE, `${animation}${pictures.join("")}`);

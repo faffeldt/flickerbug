@@ -19,17 +19,15 @@
   * { box-sizing: border-box; }
   body {
     margin: 0; height: 100vh; display: grid;
-    grid-template: auto minmax(0, 1fr) auto / var(--editor-width, 50%) minmax(0, 1fr);
+    grid-template: auto minmax(0, 1fr) / var(--editor-width, 50%) minmax(0, 1fr);
     gap: 1px; background: var(--line); color: var(--text); font: 13px/1.4 system-ui, sans-serif;
   }
   header, section { background: var(--page); padding: 10px 14px; }
   header { grid-column: 1 / -1; }
-  #editor { grid-row: 2 / 4; }
   #editor, #stage { position: relative; }
   .divider { position: absolute; z-index: 2; touch-action: none; user-select: none; }
   .divider:hover, .divider:active { background: var(--accent); opacity: .6; }
   #editor-divider { inset: 0 -4px 0 auto; width: 7px; cursor: col-resize; }
-  #params-divider { inset: auto 0 -4px; height: 7px; cursor: row-resize; }
   [hidden] { display: none !important; }
   header, .row { display: flex; align-items: center; gap: 8px; }
   header strong { margin-right: 6px; font-size: 15px; color: var(--accent); }
@@ -46,7 +44,7 @@
   #exports a { color: inherit; padding: 5px 7px; }
   ::selection { background: #a875ff59; }
   .grow { flex: 1; }
-  button, input, select, textarea {
+  button, input, select {
     font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line);
     border-radius: 5px; padding: 4px 8px;
   }
@@ -66,8 +64,6 @@
   .icon-select:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   input[type=number] { width: 5.5em; }
-  input[type=range] { padding: 0; accent-color: var(--accent); }
-  input[type=color] { padding: 1px; width: 44px; height: 26px; }
   label { color: var(--muted); }
   h2 { font-size: 15px; margin: 0; }
   .title-row { align-self: stretch; }
@@ -88,7 +84,7 @@
   [aria-pressed=true] { position: relative; border-color: var(--accent); color: var(--accent); }
   #stage { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
   #stage { overflow: clip; overflow-clip-margin: 4px; } /* Room for the divider. */
-  #stage .row, #timeline-head .row { flex-wrap: wrap; }
+  #stage .row { flex-wrap: wrap; }
   #view { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; container-type: size; }
   canvas { background: #000; border-radius: 6px; cursor: pointer; max-width: 100%; }
   .caption { color: var(--muted); align-self: start; }
@@ -97,9 +93,8 @@
   #editor { display: flex; flex-direction: column; gap: 10px; }
   [role=tabpanel] { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
   #device-panel { align-items: flex-start; }
-  #device-panel > #strips, .facts { align-self: stretch; }
+  .facts { align-self: stretch; }
   .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 24px; margin: 0; }
-  .facts { border-top: 1px solid var(--line); padding-top: 10px; }
   .facts dt { color: var(--muted); }
   .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
   #profile-panel p { margin: 0; }
@@ -113,69 +108,66 @@
   .bar { height: 8px; background: var(--accent); border-radius: 2px; min-width: 1px; }
   .over { color: var(--error); }
   .over .bar { background: var(--error); }
-  #costs { flex: none; color: var(--muted); }
-  #costs summary { cursor: pointer; }
-  #cost-list { max-height: 30vh; overflow: auto; margin-top: 8px; }
   #profile-lines { display: grid; grid-template-columns: auto minmax(0, 1fr) 90px 3em; gap: 6px 10px; }
   #profile-lines > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
   #profile-lines code { overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 12px/1.4 ui-monospace, monospace; }
   #profile-lines small { display: block; color: var(--muted); }
   #profile-lines .number, #profile-lines .share { text-align: right; font-variant-numeric: tabular-nums; }
   #profile-lines .number { color: var(--muted); }
-  textarea { width: 100%; flex: 1; min-height: 0; resize: none; font: 13px/1.5 ui-monospace, monospace; tab-size: 4; }
-  /* The coloured copy lies below the transparent text and sets the height, so both scroll as one. */
-  .code {
-    flex: 1; min-height: 0; overflow: auto; display: grid; grid-template: minmax(max-content, 1fr) / minmax(0, 1fr);
-    background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
+  #profile-lines button { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; }
+  #reference-panel p { margin: 0; }
+  #reference { display: flex; flex-direction: column; gap: 10px; }
+  #reference h2 { padding-top: 6px; }
+  #reference article { padding: 8px 10px; border-radius: 5px; background: var(--panel); }
+  #reference article > * { margin: 0 0 6px; }
+  #reference article > :last-child { margin-bottom: 0; }
+  #reference header { background: none; padding: 0; justify-content: space-between; gap: 12px; }
+  #reference header small { color: var(--muted); white-space: nowrap; }
+  #reference code, #reference pre { font: 12px/1.5 ui-monospace, monospace; }
+  #reference header code { white-space: pre-wrap; }
+  #reference pre { padding: 6px 8px; max-height: none; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; }
+  #code { flex: 1; min-height: 0; }
+  #code .cm-editor { height: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; }
+  #code .cm-editor.cm-focused { outline: none; border-color: var(--violet); }
+  #code .cm-scroller { font: 13px/1.5 ui-monospace, monospace; font-variant-ligatures: none; }
+  #code .cm-gutters { background: none; border: 0; color: var(--muted); }
+  #code .cm-activeLine, #code .cm-activeLineGutter { background: light-dark(#7030dc12, #b388ff14); }
+  #code .cm-cursor { border-color: var(--cyan); }
+  #code .cm-selectionBackground, #code .cm-focused .cm-selectionBackground { background: #a875ff59 !important; }
+  #code .cm-selectionMatch { background: #a875ff30; }
+  #code .cm-matchingBracket { background: #a875ff50; }
+  .cm-editor .cm-tooltip, .cm-editor .cm-panels {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 5px;
   }
-  .code:focus-within { border-color: var(--violet); }
-  .code > * {
-    grid-area: 1 / 1; margin: 0; padding: 8px 10px; border: 0; background: none; overflow: hidden; max-height: none;
-    font: 13px/1.5 ui-monospace, monospace; font-variant-ligatures: none; tab-size: 4;
-    white-space: pre-wrap; overflow-wrap: break-word;
-  }
-  #code { color: transparent; caret-color: var(--cyan); outline: none; }
+  .cm-editor .cm-tooltip { max-width: min(560px, 90vw); box-shadow: 0 6px 20px #0006; }
+  .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--violet); color: var(--page); }
+  .cm-lsp-documentation { padding: 2px 10px; max-height: 40vh; overflow: auto; }
+  .cm-lsp-documentation hr { border: 0; border-top: 1px solid var(--line); }
+  .cm-lsp-documentation pre { padding: 6px 8px; }
+  .cm-diagnostic { white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; }
   .code-comment { color: var(--muted); }
   .code-keyword { color: var(--violet); }
   .code-function { color: var(--cyan); }
-  .code-param { color: var(--pink); }
-  .code-variable { color: var(--green); }
+  .code-type { color: var(--pink); }
+  .code-string { color: var(--green); }
   .code-number { color: var(--amber); }
-  #bitmaps, #strips { display: flex; flex-direction: column; gap: 6px; }
-  .strip { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 5px; background: var(--panel); }
-  .strip .grow { min-width: 0; }
-  #bitmaps textarea { white-space: pre; overflow: auto; line-height: 1; resize: vertical; }
+  #console { flex: none; display: flex; flex-direction: column; gap: 4px; }
+  #console-lines {
+    height: 140px; overflow: auto; margin: 0; padding: 6px 10px; background: var(--panel); border-radius: 5px;
+    font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #console-lines time { color: var(--muted); margin-right: 1.5ch; }
   #message { color: var(--error); white-space: pre-wrap; margin: 0; font: 12px/1.4 ui-monospace, monospace; }
   #message:empty { display: none; }
-  #timeline { height: var(--params-height, auto); max-height: var(--params-height, 40vh); padding-top: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-  .param { display: grid; grid-template-columns: 100px 200px 1fr 34px; align-items: center; gap: 10px; }
-  #timeline-head {
-    position: sticky; top: 0; z-index: 1; padding: 10px 0 4px; background: var(--page);
-    display: flex; flex-direction: column; gap: 6px;
-  }
-  #key-tools { grid-column: span 2; }
-  .param > .title { color: var(--pink); overflow: hidden; text-overflow: ellipsis; }
-  .track { position: relative; height: 24px; background: var(--panel); border-radius: 4px; touch-action: none; }
-  .track { overflow: clip; overflow-clip-margin: 8px; } /* Room for keys at both ends, none for the moving head. */
-  .ruler { cursor: ew-resize; background: var(--field); }
-  .head { position: absolute; inset: 0; border-left: 1px solid var(--cyan); pointer-events: none; }
-  .key {
-    position: absolute; top: 6px; width: 12px; height: 12px; margin-left: -6px; padding: 0;
-    transform: rotate(45deg); border-radius: 2px; background: var(--violet); border: 0; cursor: grab; touch-action: none;
-  }
-  .key.selected { background: var(--accent); }
   dialog { background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 8px; max-width: 800px; }
   dialog::backdrop { background: #000a; }
   pre { overflow: auto; max-height: 60vh; background: var(--page); padding: 10px; border-radius: 5px; }
   @media (max-width: 900px) {
     body { height: auto; grid-template: none / minmax(0, 1fr); }
-    #editor { grid-row: auto; }
-    .code { min-height: 260px; }
-    #timeline { height: auto; max-height: none; }
+    #code { min-height: 420px; }
     .divider { display: none; }
-    #key-tools { grid-column: auto; }
     #view { height: 70vw; flex: none; }
-    .param { grid-template-columns: 1fr; gap: 4px; }
   }
 </style>
 <script>document.documentElement.style.colorScheme = localStorage.getItem("theme") ?? "";</script>
@@ -195,7 +187,7 @@
     <path d="M12 8V4M9 13v2M15 13v2M1 13v3M23 13v3"/>
   </symbol>
   <symbol id="icon-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></symbol>
-  <symbol id="icon-bitmaps" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 8v1M16 8v1M8 14v1h8v-1"/></symbol>
+  <symbol id="icon-reference" viewBox="0 0 24 24"><path d="M12 6v14M12 6C10 4 7 4 3 5v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1z"/></symbol>
   <symbol id="icon-chip" viewBox="0 0 24 24">
     <rect x="6" y="6" width="12" height="12" rx="2"/>
     <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
@@ -215,17 +207,8 @@
   <symbol id="icon-forward" viewBox="0 0 24 24"><path d="M6 5v14l10-7zM19 5v14"/></symbol>
   <symbol id="icon-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
   <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
-  <symbol id="icon-matrix" viewBox="0 0 24 24">
-    <rect x="3" y="3" width="18" height="18" rx="2"/>
-    <path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>
-  </symbol>
-  <symbol id="icon-strips" viewBox="0 0 24 24">
-    <circle cx="5" cy="19" r="2"/>
-    <circle cx="19" cy="5" r="2"/>
-    <path d="M7 19h8a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h8"/>
-  </symbol>
-  <symbol id="icon-key" viewBox="0 0 24 24"><path d="m12 3 9 9-9 9-9-9zM12 9v6M9 12h6"/></symbol>
-  <symbol id="icon-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="icon-restart" viewBox="0 0 24 24"><path d="M4 4v6h6M4.5 10A8 8 0 1 1 4 14"/></symbol>
+  <symbol id="icon-clear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></symbol>
   <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 13 5 5L20 6"/></symbol>
   <symbol id="icon-copy" viewBox="0 0 24 24">
@@ -247,9 +230,10 @@
   <span class="icon-select" title="Export">
     <svg class="icon" aria-hidden="true"><use href="#icon-export"/></svg>
     <select id="export" aria-label="Export">
-      <option value="">Export</option><option value="rust">Rust</option>
+      <option value="">Export</option>
       <option value="mp4">MP4</option><option value="webm">WebM</option><option value="gif">GIF</option>
       <option value="mkv">MKV, lossless</option>
+      <option value="project">Rust project</option><option value="firmware">ESP32-C3 firmware</option>
     </select>
   </span>
   <button id="connect" title="Connect agent" aria-label="Connect agent">
@@ -262,8 +246,8 @@
     <button role="tab" id="code-tab" aria-controls="code-panel" aria-selected="true">
       <svg class="icon" aria-hidden="true"><use href="#icon-code"/></svg>Code
     </button>
-    <button role="tab" id="bitmaps-tab" aria-controls="bitmaps-panel" aria-selected="false" tabindex="-1">
-      <svg class="icon" aria-hidden="true"><use href="#icon-bitmaps"/></svg>Bitmaps
+    <button role="tab" id="reference-tab" aria-controls="reference-panel" aria-selected="false" tabindex="-1">
+      <svg class="icon" aria-hidden="true"><use href="#icon-reference"/></svg>Reference
     </button>
     <button role="tab" id="device-tab" aria-controls="device-panel" aria-selected="false" tabindex="-1">
       <svg class="icon" aria-hidden="true"><use href="#icon-chip"/></svg>Device
@@ -273,48 +257,28 @@
     </button>
   </div>
   <div role="tabpanel" id="code-panel" aria-labelledby="code-tab">
-    <div class="code">
-      <pre id="code-colors" aria-hidden="true"></pre>
-      <textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off"></textarea>
+    <div id="code"></div>
+    <div id="console" hidden>
+      <div class="row">
+        <h2 class="grow">Console</h2>
+        <button id="clear-console" title="Clear console" aria-label="Clear console">
+          <svg class="icon" aria-hidden="true"><use href="#icon-clear"/></svg>
+        </button>
+      </div>
+      <div id="console-lines" role="log" tabindex="0"></div>
     </div>
-    <details id="costs">
-      <summary id="cycles-per-led" title="An ESP32-C3 has this much time to compute one LED"></summary>
-      <dl id="cost-list" class="facts"></dl>
-    </details>
   </div>
-  <div role="tabpanel" id="bitmaps-panel" aria-labelledby="bitmaps-tab" hidden>
-    <form id="add-bitmap" class="row">
-      <input name="name" placeholder="new bitmap" aria-label="New bitmap name" required size="10">
-      <button title="Add bitmap" aria-label="Add bitmap">
-        <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
-      </button>
-    </form>
-    <div id="bitmaps"></div>
+  <div role="tabpanel" id="reference-panel" aria-labelledby="reference-tab" hidden>
+    <input id="reference-search" type="search" placeholder="Search" aria-label="Search the reference">
+    <p id="cycles-per-led" class="caption"></p>
+    <div id="reference"></div>
   </div>
   <div role="tabpanel" id="device-panel" aria-labelledby="device-tab" hidden>
-    <div class="choice" role="group" aria-label="Kind of device">
-      <button id="use-matrix" title="Matrix" aria-label="Matrix">
-        <svg class="icon" aria-hidden="true"><use href="#icon-matrix"/></svg>
-      </button>
-      <button id="use-strips" title="Strips" aria-label="Strips">
-        <svg class="icon" aria-hidden="true"><use href="#icon-strips"/></svg>
-      </button>
-    </div>
-    <div class="row">
-      <label id="size-label"></label>
-      <input id="width" type="number" min="1" aria-label="Width"> × <input id="height" type="number" min="1" aria-label="Height">
-    </div>
-    <div class="row">
-      <label for="target-fps" title="The frame rate you want on an ESP32-C3">Target</label>
-      <input id="target-fps" type="number" min="1" max="1000" placeholder="30"> fps
-    </div>
-    <div id="strips"></div>
-    <button id="add-strip" title="Add strip" aria-label="Add strip">
-      <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
-    </button>
     <dl class="facts">
       <dt>LEDs</dt><dd id="led-count"></dd>
+      <dt>Size</dt><dd id="led-size"></dd>
       <dt>Order</dt><dd id="led-order"></dd>
+      <dt title="Set it with leds.target_fps(60)">Target</dt><dd id="led-target"></dd>
       <dt title="How fast one WS2812 data line can send all LEDs">Line limit</dt><dd id="line-limit"></dd>
       <dt title="How many LEDs one WS2812 data line can send at the target">LEDs at target</dt><dd id="line-leds"></dd>
     </dl>
@@ -364,6 +328,9 @@
   <span class="caption" hidden>Straight, in the order of the data line</span>
   <canvas id="wire" hidden></canvas>
   <div class="row">
+    <button id="restart" title="Restart" aria-label="Restart">
+      <svg class="icon" aria-hidden="true"><use href="#icon-restart"/></svg>
+    </button>
     <button id="back" title="Previous frame" aria-label="Previous frame">
       <svg class="icon" aria-hidden="true"><use href="#icon-back"/></svg>
     </button>
@@ -375,44 +342,25 @@
     </button>
     <label><input id="time" type="number" min="0" aria-label="Time"> ms</label>
   </div>
+  <output id="run-status" class="caption" style="align-self: center" hidden></output>
   <output id="chip-status" hidden title="The cycles per instruction are an estimate."></output>
   <output id="led">Click an LED to inspect it</output>
-  <div id="params-divider" class="divider" role="separator" tabindex="0" aria-orientation="horizontal"
-    aria-label="Height of the params" title="Drag to resize, double-click to reset"></div>
-</section>
-<section id="timeline">
-  <div id="timeline-head">
-    <div class="row">
-      <h2>Params</h2>
-      <form id="add-param" class="row">
-        <input name="name" placeholder="new param" aria-label="New param name" required size="10">
-        <select name="kind" aria-label="New param type"><option>number</option><option>color</option></select>
-        <button title="Add param" aria-label="Add param">
-          <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
-        </button>
-      </form>
-      <span class="grow"></span>
-      <label>Loop <input id="duration" type="number" min="20" step="100"> ms</label>
-    </div>
-    <div class="param">
-      <div id="key-tools" class="row">
-        <label for="ease">Key</label>
-        <select id="ease" title="Way to the next key">
-          <option>linear</option><option>smooth</option><option>hold</option>
-        </select>
-        <button id="remove-key" title="Delete key" aria-label="Delete key">
-          <svg class="icon" aria-hidden="true"><use href="#icon-delete"/></svg>
-        </button>
-      </div>
-      <div id="ruler" class="track ruler"><div class="head"></div></div>
-    </div>
-  </div>
-  <div id="params" style="display: contents"></div>
 </section>
 <dialog id="new-dialog">
   <form method="dialog" class="row">
     <label>Name <input id="new-name" required pattern="[a-z0-9_\-]+" title="lowercase letters, digits, - and _"></label>
     <button value="create" title="Create" aria-label="Create">
+      <svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg>
+    </button>
+    <button value="cancel" formnovalidate title="Cancel" aria-label="Cancel">
+      <svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg>
+    </button>
+  </form>
+</dialog>
+<dialog id="length-dialog">
+  <form method="dialog" class="row">
+    <label>Length <input id="length" type="number" min="0.1" max="600" step="any" required> s</label>
+    <button value="export" title="Export" aria-label="Export">
       <svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg>
     </button>
     <button value="cancel" formnovalidate title="Cancel" aria-label="Cancel">
@@ -429,50 +377,50 @@
   </form>
 </dialog>
 <script type="module">
-import { budget, CYCLES_PER_MS, formatCount, formatFps, limits, lineMs } from "./chip/budget.js";
-import { highlight } from "./highlight.js";
+import { budget, CYCLES_PER_MS, formatCount, formatFps, limitedBy, limits, lineMs } from "./chip/budget.js";
+import { createCode, highlight } from "./code.js";
+import { marked } from "./codemirror.js";
 import { createView } from "./view.js";
 
 const FRAME_MS = 20;
 const POLL_MS = 500;
 const SAVE_DELAY_MS = 150;
-const UNDO_PAUSE_MS = 600;
+const PING_MS = 1000;
+const LONGEST_SILENCE_MS = 4000;
+const MAX_CONSOLE_LINES = 500;
+const DEFAULT_LENGTH_S = 10;
 const MAX_PITCH = 40;
 const MAX_WIRE_PITCH = 20;
 const MAX_WIRE_HEIGHT = 0.2; // Of the window.
 const MAX_WIRE_SHARE = 0.3; // Of the preview.
-const CPU_LIMITED = 0.98; // Share of the time in which the CPU works.
 const SMALLEST_SHARE = 0.01; // Of a line in the profile.
 
 const $ = (id) => document.getElementById(id);
 const panes = ["leds", "wire"].map((id) => ({ canvas: $(id), view: createView($(id)), shown: null }));
 
 let name = null;
-let doc = null;
 let revision = null;
-let scene = null;
+let scene = null; // The layout of the animation that runs, and its revision.
 let stale = true;
 let time = 0;
 let playing = true;
 let led = null;
-let selected = null;
-let undo = [];
-let lastChange = 0;
-let lastGroup = null;
+let colors = null;
 let changes = 0;
 let savedChanges = 0;
 let saving = false;
 let saveTimer = 0;
-let updateControls = [];
+let runner = null; // The worker with the animation.
+let runnerRevision = null;
+let sign = 0; // When the runner last showed that it is alive.
+let isCompiling = false;
 let chip = null; // The worker with the emulated chip, if it is the one that draws.
-let chipColors = null;
 let isFlashing = false;
 let isProfiling = false;
 let profiledScene = null;
 const effects = Object.fromEntries((localStorage.getItem("effects") ?? "round").split(" ").map((key) => [key, true]));
 
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
-const isColor = (param) => typeof param.keys[0].value === "string";
 
 function h(tag, props = {}, ...children) {
   const { style, ...rest } = props;
@@ -522,13 +470,16 @@ async function refreshNames() {
 
 async function open(next) {
   name = next;
-  doc = revision = scene = led = null;
+  revision = scene = led = colors = null;
   $("profile-result").hidden = true;
   time = changes = savedChanges = 0;
-  undo = [];
   location.hash = name;
   $("names").value = name;
   say("");
+  setRunStatus("");
+  clearConsole();
+  $("console").hidden = true;
+  stopRunner();
   if (chip) createChip(); // The old one still runs the other animation.
   await pull();
 }
@@ -542,29 +493,12 @@ async function pull() {
   // An edit or another animation that came first must not be overwritten by this older answer.
   if (target !== name || before !== changes) return;
   if (!response.ok) return say(body);
-  if (doc) undo.push(JSON.stringify(doc));
-  doc = body.animation;
-  doc.params ??= {};
-  revision = body.scene.revision;
+  if (revision) editor.replace(body.code);
+  else editor.open(body.code);
+  revision = body.revision;
   savedChanges = changes;
-  lastGroup = null;
-  say("");
-  render();
-  show(body.scene, doc);
-}
-
-// Keeps the params the shader was made from, so edits of them are visible before they are saved.
-function show(next, { width, height, params }) {
-  scene = { ...next, width, height, params };
-  $("leds").style.width = `min(100cqw, ${width / height * 100}cqh, ${width * MAX_PITCH}px)`;
-  arrange();
-  try {
-    for (const { view, shown } of panes) if (shown) view?.show(scene);
-  } catch (error) {
-    say(error.message);
-  }
-  flash();
-  showProfile();
+  $("undo").disabled = !editor.canUndo;
+  compile();
 }
 
 // Strips are visible twice: where they are, and as one straight line that wraps when it is too long.
@@ -599,16 +533,14 @@ async function save() {
   saving = true;
   const target = name;
   const sent = changes;
-  const sentDoc = { ...doc };
   try {
-    const response = await put(target, { revision, animation: doc });
+    const response = await put(target, { revision, code: editor.text });
     const body = response.ok ? await response.json() : await response.text();
     if (target !== name) return;
     if (response.ok) {
-      revision = body.revision;
+      revision = body;
       savedChanges = sent;
-      say("");
-      show(body, sentDoc);
+      compile();
     } else if (response.status === 409) {
       changes = savedChanges;
       await pull();
@@ -623,23 +555,120 @@ async function save() {
   if (changes !== savedChanges) save();
 }
 
-// Quick successive edits in the same group, such as typing or dragging, become one undo step.
-function change(edit, group = null) {
-  const now = Date.now();
-  if (!group || group !== lastGroup || now - lastChange > UNDO_PAUSE_MS) undo.push(JSON.stringify(doc));
-  lastChange = now;
-  lastGroup = group;
-  edit();
-  changed();
-}
-
 function changed() {
   changes += 1;
-  showLedCount();
-  stale = true;
-  $("undo").disabled = !undo.length;
+  $("undo").disabled = !editor.canUndo;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, SAVE_DELAY_MS);
+}
+
+// Compiles what is saved and runs it, again if there was a change in the meantime.
+async function compile() {
+  if (isCompiling) return;
+  isCompiling = true;
+  const [target, wanted] = [name, revision];
+  try {
+    const response = await api(`/${target}/program`);
+    const body = response.ok ? await response.json() : await response.text();
+    if (target !== name || wanted !== revision) return;
+    if (!response.ok) return say(body);
+    if (body.revision !== revision) return; // The next poll fetches that code.
+    if (changes === savedChanges) editor.showProblems(body.problems);
+    const errors = body.problems.filter((problem) => problem.is_error);
+    say(errors.length ? `line ${errors[0].line}: ${errors[0].message}` : "");
+    if (body.program) run(Uint8Array.from(atob(body.program), (byte) => byte.charCodeAt(0)), body.revision);
+  } finally {
+    isCompiling = false;
+    if (target !== name || wanted !== revision) compile();
+  }
+}
+
+// Running
+
+const isRunnerPlaying = () => playing && !document.hidden && !chip;
+
+function run(program, itsRevision) {
+  if (!("Suspending" in WebAssembly)) {
+    return say("This browser cannot pause a program (WebAssembly JSPI). Chrome and Edge can since version 137.");
+  }
+  if (!runner) createRunner();
+  runnerRevision = itsRevision;
+  sign = performance.now();
+  setRunStatus("");
+  runner.postMessage({ program, at: Math.round(time), playing: isRunnerPlaying() });
+}
+
+function createRunner() {
+  const worker = runner = new Worker("/player/worker.js", { type: "module" });
+  worker.onmessage = ({ data }) => {
+    if (worker !== runner) return;
+    sign = performance.now();
+    const { layout, at, isFresh, ended, error } = data;
+    if (layout) show({ ...layout, dot: 0.75 * layout.spacing, revision: runnerRevision });
+    if (error) return say(error);
+    if (chip) return;
+    if (data.colors) {
+      colors = data.colors;
+      time = at;
+      stale = true;
+      showTime();
+      setRunStatus(isFresh ? "Too slow to replay from the start, so it started right here without a memory." : "");
+    }
+    if (ended) setRunStatus("The program ended.");
+    showConsole(data);
+  };
+  worker.onerror = () => say("The animation did not start.");
+}
+
+function stopRunner() {
+  runner?.terminate();
+  runner = null;
+}
+
+setInterval(() => {
+  if (!runner || document.hidden) return void (sign = performance.now());
+  if (performance.now() - sign > LONGEST_SILENCE_MS) {
+    stopRunner();
+    say("The animation showed nothing for some seconds, so it was stopped.\n"
+      + "Call leds.show() in the loop, and sleep_ms instead of waiting for millis.");
+    return;
+  }
+  runner.postMessage({ ping: true });
+}, PING_MS);
+
+function setRunStatus(text) {
+  $("run-status").textContent = text;
+  $("run-status").hidden = !text;
+}
+
+// Console
+
+function clearConsole() {
+  $("console-lines").replaceChildren();
+}
+
+function showConsole({ isRestarted, lines }) {
+  if (isRestarted) clearConsole();
+  if (!lines) return;
+  $("console").hidden = false;
+  const list = $("console-lines");
+  const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 10;
+  list.append(...lines.map(({ at, text }) => h("div", {}, h("time", { textContent: at }), text)));
+  while (list.childElementCount > MAX_CONSOLE_LINES) list.firstChild.remove();
+  if (isAtEnd) list.scrollTop = list.scrollHeight;
+}
+
+// `next` is the layout from the animation.
+function show(next) {
+  scene = next;
+  const { width, height } = scene;
+  $("leds").style.width = `min(100cqw, ${width / height * 100}cqh, ${width * MAX_PITCH}px)`;
+  colors = null;
+  arrange();
+  renderDevice();
+  for (const { view, shown } of panes) if (shown) view?.show(scene);
+  flash();
+  showProfile();
 }
 
 async function poll() {
@@ -661,28 +690,34 @@ function useChip(isOn) {
   $("use-chip").ariaPressed = isOn;
   $("use-gpu").ariaPressed = !isOn;
   chip?.terminate();
-  chip = chipColors = null;
+  chip = null;
   $("chip-status").hidden = !isOn;
   stale = true;
-  if (!isOn) return;
-  createChip();
-  flash();
+  if (isOn) {
+    createChip();
+    flash();
+  }
+  runner?.postMessage({ at: Math.round(time), playing: isRunnerPlaying() });
 }
 
 // Replaces the chip by one that does nothing until it gets firmware.
 function createChip() {
   chip?.terminate();
-  chipColors = null;
   stale = true;
   chip = new Worker("/chip/worker.js", { type: "module" });
-  chip.onmessage = ({ data: { uptimeMs, colors, status, error } }) => {
+  chip.onmessage = ({ data }) => {
+    const { uptimeMs, status, error } = data;
     if (error) return stopChip(error);
     if (status && !isFlashing) showChipStatus(status);
-    if (colors) {
-      chipColors = colors;
+    if (data.colors) {
+      colors = data.colors;
       stale = true;
     }
-    if (playing && doc) time = uptimeMs % doc.duration_ms;
+    if (playing && uptimeMs !== undefined) {
+      time = uptimeMs;
+      showTime();
+    }
+    showConsole(data);
   };
   chip.onerror = () => { $("chip-status").textContent = "ESP32-C3: did not start"; };
 }
@@ -695,7 +730,7 @@ function stopChip(error) {
 const isChipPlaying = () => playing && !document.hidden;
 
 function showChipStatus({ fps, load, speed }) {
-  const limit = load > CPU_LIMITED ? "limited by the CPU" : "limited by the data line";
+  const limit = `limited by ${limitedBy(scene.leds, 1000 / fps, load)}`;
   const slow = speed < 0.9 ? `, shown at ${speed.toFixed(1)}× speed` : "";
   $("chip-status").textContent =
     `ESP32-C3: ${formatFps(fps)}, ${limit}, CPU ${Math.round(load * 100)} %${slow}`;
@@ -751,8 +786,8 @@ async function runProfile() {
     const answer = await new Promise((resolve, reject) => {
       worker.onmessage = ({ data }) => resolve(data);
       worker.onerror = reject;
-      const { image, leds, duration_ms: durationMs, places } = firmware;
-      worker.postMessage({ image: new Uint8Array(image), leds, durationMs, places });
+      const { image, leds, places } = firmware;
+      worker.postMessage({ image: new Uint8Array(image), leds, places });
     });
     return { firmware, ...answer };
   } catch {
@@ -762,14 +797,13 @@ async function runProfile() {
   }
 }
 
-function renderProfile({ leds, source, formula, target_fps: targetFps }, result) {
+function renderProfile({ leds, source, target_fps: targetFps }, result) {
   const { frameMs, busyCycles, softFloat, firmware, lines } = result;
   const busyMs = busyCycles / CYCLES_PER_MS;
-  const isCpu = busyMs / frameMs > CPU_LIMITED;
   const target = budget(leds, targetFps, result);
   const percent = (value) => `${Math.round(value / busyCycles * 100)} %`;
 
-  $("profile-verdict").textContent = `${formatFps(1000 / frameMs)}, limited by the ${isCpu ? "CPU" : "data line"}`;
+  $("profile-verdict").textContent = `${formatFps(1000 / frameMs)}, limited by ${limitedBy(leds, frameMs, busyMs / frameMs)}`;
   $("profile-hint").textContent = target.verdict;
   $("profile-budget").replaceChildren(...[
     ["CPU, average", target.cpuShare],
@@ -791,271 +825,92 @@ function renderProfile({ leds, source, formula, target_fps: targetFps }, result)
   const large = lines.filter(isLarge);
   const longest = Math.max(...large.map((line) => line.cycles), firmware);
   const row = (number, text, value, detail) => h("div", {},
-    h("span", { className: "number", textContent: number }),
+    h("span", { className: "number" }, number && h("button", { textContent: number, title: "Show in the code", onclick() { showLine(number); } })),
     h("span", {},
-      h("code", { title: text, style: { display: "block" } }, ...(detail === undefined ? [text] : highlighted(text))),
+      h("code", { title: text, style: { display: "block" } }, ...(detail === undefined ? [text] : highlight(text))),
       ...(detail ? [h("small", { textContent: detail })] : [])),
     h("span", {}, h("div", { className: "bar", style: { width: `${value / longest * 100}%` } })),
     h("span", { className: "share", textContent: percent(value) }));
   const rest = busyCycles - firmware - large.reduce((sum, line) => sum + line.cycles, 0);
   $("profile-lines").replaceChildren(
     ...large.map(({ line, cycles, functions }) => {
-      const isFormula = line > formula.start && line <= formula.end;
       const detail = functions.filter(({ cycles }) => cycles / busyCycles >= SMALLEST_SHARE)
         .map(({ name, cycles }) => `${name} ${percent(cycles)}`).join(", ");
-      return row(isFormula ? line - formula.start : "", source[line - 1].trim(), cycles, detail);
+      return row(line, source[line - 1].trim(), cycles, detail);
     }),
-    row("", "Sending to the LEDs and reading the clock", firmware),
+    row("", "Interrupts that send to the LEDs", firmware),
     row("", "Everything else", Math.max(rest, 0)),
   );
 }
 
 // Code
 
-const highlighted = (code) => highlight(code, new Set(Object.keys(doc.params)));
+const editor = createCode({ parent: $("code"), onChange: changed });
 
-function colorCode() {
-  // A last empty line only has a height if something follows it.
-  $("code-colors").replaceChildren(...highlighted($("code").value), "\n");
+function showLine(number) {
+  openTab($("code-tab"));
+  editor.showLine(number);
 }
 
-// Params
+// Reference
 
-const channels = (hex) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
+const REFERENCE_TITLES = {
+  Start: "Start", Leds: "LEDs", Functions: "Functions", Colors: "Colours", Types: "Fonts and types",
+};
 
-// Mirrors `keyed` in runtime.rs. Colours are lists of three channels.
-function valueAt(param, at) {
-  const read = isColor(param) ? (key) => channels(key.value) : (key) => key.value;
-  const next = param.keys.findIndex((key) => key.at_ms > at);
-  if (next === 0) return read(param.keys[0]);
-  const from = param.keys.at(next === -1 ? -1 : next - 1);
-  if (next === -1 || from.ease === "hold") return read(from);
-  const to = param.keys[next];
-  let amount = (at - from.at_ms) / (to.at_ms - from.at_ms);
-  if (from.ease === "smooth") amount = amount * amount * (3 - 2 * amount);
-  const mix = (a, b) => a + (b - a) * amount;
-  if (!isColor(param)) return mix(from.value, to.value);
-  const target = read(to);
-  return read(from).map((channel, i) => mix(channel, target[i]));
-}
-
-// The value as it is written in a key.
-function keyValueAt(param, at) {
-  const value = valueAt(param, at);
-  if (!isColor(param)) return value;
-  return "#" + value.map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("");
-}
-
-function setKey(param, value, always) {
-  if (param.keys.length === 1 && !always) {
-    param.keys[0].value = value;
-    return param.keys[0];
-  }
-  const at_ms = Math.round(time);
-  let key = param.keys.find((key) => Math.abs(key.at_ms - at_ms) < FRAME_MS / 2);
-  if (key) {
-    key.value = value;
-  } else {
-    key = { at_ms, value };
-    param.keys.push(key);
-    param.keys.sort((a, b) => a.at_ms - b.at_ms);
-  }
-  return key;
-}
-
-function paramRow([title, param]) {
-  const track = h("div", { className: "track" });
-
-  function showKeys() {
-    track.replaceChildren(...param.keys.map((key) => {
-      const diamond = h("button", {
-        className: key === selected ? "key selected" : "key",
-        ariaLabel: `${title} key at ${key.at_ms} ms`,
-        style: { left: `${key.at_ms / doc.duration_ms * 100}%` },
-      });
-      diamond.onclick = () => select(key);
-      diamond.onpointerdown = (down) => {
-        down.stopPropagation();
-        track.setPointerCapture(down.pointerId);
-        select(key);
-        track.onpointermove = (move) => {
-          const index = param.keys.indexOf(key);
-          const low = index ? param.keys[index - 1].at_ms + 1 : 0;
-          const high = index < param.keys.length - 1 ? param.keys[index + 1].at_ms - 1 : doc.duration_ms;
-          const at = clamp(Math.round(timeAt(track, move)), low, high);
-          if (at === key.at_ms) return;
-          change(() => { key.at_ms = at; }, key);
-          seek(at);
-          showKeys();
-        };
-        track.onpointerup = track.onpointercancel = () => { track.onpointermove = null; };
-      };
-      return diamond;
-    }), h("div", { className: "head" }));
-    showTime();
-  }
-
-  function select(key) {
-    selected = key;
-    seek(key.at_ms);
-    showParams();
-  }
-
-  function edit(value) {
-    setPlaying(false);
-    change(() => { selected = setKey(param, value); }, param);
-    showParams();
-  }
-
-  const control = h("div", { className: "row" });
-  if (isColor(param)) {
-    const color = h("input", { type: "color", ariaLabel: title });
-    color.oninput = () => edit(color.value);
-    updateControls.push(() => { if (document.activeElement !== color || playing) color.value = keyValueAt(param, time); });
-    control.append(color, h("span", { className: "grow" }));
-  } else {
-    const slider = h("input", {
-      type: "range", className: "grow", step: "any", min: param.min ?? 0, max: param.max ?? 1, ariaLabel: title,
-      style: { width: "0" },
-    });
-    const number = h("input", { type: "number", step: "any", ariaLabel: `${title} value` });
-    const show = () => {
-      const value = valueAt(param, time);
-      slider.value = value;
-      if (document.activeElement !== number || playing) number.value = Number(value.toFixed(3));
-    };
-    slider.oninput = () => edit(Number(Number(slider.value).toPrecision(4)));
-    number.oninput = () => { if (number.value !== "") edit(Number(number.value)); };
-    updateControls.push(show);
-    control.append(slider, number);
-  }
-  const addKey = iconButton("key", "Add a key at the playhead", `Add ${title} key`);
-  addKey.onclick = () => {
-    setPlaying(false);
-    change(() => { selected = setKey(param, keyValueAt(param, time), true); });
-    showParams();
+async function loadReference() {
+  const { entries, costs } = await (await fetch("/api/reference")).json();
+  const article = ({ group, name, signature, help, cycles }) => {
+    const isCall = signature.startsWith("fn ") || signature.startsWith("const fn ");
+    const code = isCall ? signature : signature ? `${name}: ${signature}` : name;
+    const text = h("div", { innerHTML: marked.parse(help) });
+    for (const block of text.querySelectorAll("pre")) block.replaceChildren(...highlight(block.textContent.trimEnd()));
+    const color = /^rgb\((.+)\)$/.exec(group === "Colors" ? signature : "");
+    const swatch = color && h("span", { className: "swatch", style: {
+      background: `rgb(${color[1].split(",").map((channel) => channel * 255).join(" ")})`,
+    } });
+    const element = h("article", {},
+      h("header", {}, h("code", {}, ...highlight(code)), swatch ?? h("small", { textContent: cycles ? `~${formatCount(cycles)} cycles` : "" })),
+      ...text.childNodes);
+    return { element, words: `${name} ${help}`.toLowerCase() };
   };
-  control.append(addKey);
-
-  const remove = iconButton("close", "Remove param", `Remove ${title}`);
-  remove.onclick = () => {
-    change(() => { delete doc.params[title]; });
-    renderParams();
+  const sections = Object.entries(REFERENCE_TITLES).map(([group, title]) => {
+    const articles = entries.filter((entry) => entry.group === group).map(article);
+    return { heading: h("h2", { textContent: title }), articles };
+  });
+  sections.push({
+    heading: h("h2", { textContent: "Other costs on the ESP32-C3" }),
+    articles: [{
+      element: h("dl", { className: "facts" }, ...costs.flatMap(([title, cycles]) =>
+        [h("dt", { textContent: title }), h("dd", { textContent: `~${formatCount(cycles)} cycles` })])),
+      words: "costs cycles",
+    }],
+  });
+  $("reference").replaceChildren(...sections.flatMap(({ heading, articles }) =>
+    [heading, ...articles.map(({ element }) => element)]));
+  $("reference-search").oninput = () => {
+    const wanted = $("reference-search").value.trim().toLowerCase();
+    for (const { heading, articles } of sections) {
+      for (const { element, words } of articles) element.hidden = !words.includes(wanted);
+      heading.hidden = articles.every(({ element }) => element.hidden);
+    }
   };
-  scrub(track);
-  refreshRows.push(showKeys);
-  return h("div", { className: "param" },
-    h("span", { className: "title", textContent: title, title }), control, track,
-    remove);
-}
-
-let refreshRows = [];
-
-function showParams() {
-  refreshRows.forEach((refresh) => refresh());
-  const param = selectedParam();
-  $("ease").disabled = !param;
-  $("ease").value = param && selected.ease || "linear";
-  $("remove-key").disabled = !param || param.keys.length === 1;
-}
-
-const selectedParam = () => Object.values(doc.params).find((param) => param.keys.includes(selected));
-
-function renderParams() {
-  updateControls = [];
-  refreshRows = [];
-  $("params").replaceChildren(...Object.entries(doc.params).map(paramRow));
-  showParams();
-  colorCode();
-}
-
-// Bitmaps
-
-function renderBitmaps() {
-  $("bitmaps").replaceChildren(...Object.entries(doc.bitmaps ?? {}).map(([title, value]) => {
-    const rows = h("textarea", {
-      value, ariaLabel: `${title} bitmap`, spellcheck: false, rows: Math.min(value.split("\n").length, 16),
-      style: { minHeight: "0", flex: "none" },
-    });
-    rows.oninput = () => change(() => { doc.bitmaps[title] = rows.value; }, rows);
-    const remove = iconButton("close", "Remove bitmap", `Remove ${title}`);
-    remove.onclick = () => {
-      change(() => { delete doc.bitmaps[title]; });
-      renderBitmaps();
-    };
-    return h("div", {}, h("div", { className: "row" }, h("span", { className: "grow", textContent: title }), remove), rows);
-  }));
 }
 
 // Device
 
 function renderDevice() {
-  const strips = doc.strips ?? [];
-  const hasStrips = strips.length > 0;
-  $("use-matrix").ariaPressed = !hasStrips;
-  $("use-strips").ariaPressed = hasStrips;
-  $("size-label").textContent = hasStrips ? "Area" : "Size";
-  $("add-strip").hidden = !hasStrips;
-  $("width").value = doc.width;
-  $("height").value = doc.height;
-  $("target-fps").value = doc.target_fps ?? "";
-  $("led-order").textContent = hasStrips ? "strip by strip" : "row by row from the top left";
-  showLedCount();
-  $("strips").replaceChildren(...strips.map((strip, i) => {
-    const count = h("input", { type: "number", min: 1, value: strip.leds, ariaLabel: `LEDs of strip ${i + 1}` });
-    count.oninput = () => change(() => { strip.leds = Math.round(count.valueAsNumber) || 0; }, strip);
-    const path = h("input", {
-      className: "grow", value: strip.path.map((point) => point.join(",")).join(" "), ariaLabel: `Path of strip ${i + 1}`,
-      title: "Corners as x,y separated by spaces", pattern: String.raw`\s*(\d*\.?\d+,\d*\.?\d+(\s+|$))+`, required: true,
-    });
-    path.oninput = () => {
-      if (!path.checkValidity()) return say("A path looks like: 0,0 15,0 15,7.5");
-      change(() => { strip.path = path.value.trim().split(/\s+/).map((point) => point.split(",").map(Number)); }, path);
-    };
-    const remove = iconButton("close", "Remove strip", `Remove strip ${i + 1}`);
-    remove.onclick = () => {
-      change(() => { doc.strips.splice(i, 1); });
-      renderDevice();
-    };
-    return h("div", { className: "strip" },
-      h("div", { className: "row" }, h("span", { className: "grow", textContent: `Strip ${i + 1}` }), count,
-        h("label", { textContent: "LEDs" }), remove),
-      h("div", { className: "row" }, h("label", { textContent: "along" }), path));
-  }));
-}
-
-function showLedCount() {
-  const leds = doc.strips?.length ? doc.strips.reduce((sum, strip) => sum + strip.leds, 0) : doc.width * doc.height;
+  const { leds, width, height, positions, target_fps: targetFps } = scene;
+  const { fps, lineLeds, lineShare, cyclesPerLed } = limits(leds, targetFps);
   $("led-count").textContent = leds.toLocaleString("en");
+  $("led-size").textContent = `${width} × ${height}`;
+  $("led-order").textContent = positions ? "strip by strip" : "row by row from the top left";
+  $("led-target").textContent = `${fps} fps`;
   $("line-limit").textContent = formatFps(1000 / lineMs(leds));
-  const { fps, lineLeds, lineShare, cyclesPerLed } = limits(leds, doc.target_fps);
   $("line-leds").textContent = `${formatCount(lineLeds)} at most for ${fps} fps`;
   $("line-leds").classList.toggle("over", lineShare > 1);
-  $("cycles-per-led").textContent = `CPU budget: ${formatCount(cyclesPerLed)} cycles per LED at ${fps} fps. What does that buy?`;
-}
-
-async function loadCosts() {
-  const costs = await (await fetch("/api/costs")).json();
-  $("cost-list").replaceChildren(...costs.flatMap(({ title, cycles }) =>
-    [h("dt", { textContent: title }), h("dd", { textContent: `~${formatCount(cycles)}` })]));
-}
-
-function addStrip() {
-  const [right, bottom] = [doc.width - 1, doc.height - 1];
-  const path = right || bottom ? [[0, 0], [right, bottom]] : [[0, 0]];
-  const leds = right || bottom ? Math.floor(Math.hypot(right, bottom)) + 1 : 1;
-  change(() => { doc.strips = [...doc.strips ?? [], { leds, path }]; });
-  renderDevice();
-}
-
-function render() {
-  selected = null;
-  renderBitmaps();
-  renderDevice();
-  if ($("code").value !== doc.code) $("code").value = doc.code;
-  renderParams();
-  $("duration").value = doc.duration_ms;
-  $("undo").disabled = !undo.length;
+  $("cycles-per-led").textContent =
+    `An ESP32-C3 has ${formatCount(cyclesPerLed)} cycles to compute each LED at ${fps} fps.`;
 }
 
 // Playback
@@ -1063,67 +918,40 @@ function render() {
 function setPlaying(next) {
   const isChange = playing !== next;
   playing = next;
-  if (isChange) chip?.postMessage({ playing: isChipPlaying() });
+  if (isChange) {
+    chip?.postMessage({ playing: isChipPlaying() });
+    runner?.postMessage({ playing: isRunnerPlaying() });
+  }
   relabel($("play"), ...playing ? ["pause", "Pause"] : ["play", "Play"]);
-  stale = true;
+}
+
+function goTo(at) {
+  time = Math.max(0, Math.round(at));
+  chip?.postMessage({ at: time, playing: isChipPlaying() });
+  if (!chip) runner?.postMessage({ at: time, playing: isRunnerPlaying() });
+  showTime();
 }
 
 function seek(at) {
   setPlaying(false);
-  time = clamp(at, 0, doc.duration_ms);
-  chip?.postMessage({ at: time % doc.duration_ms, playing: isChipPlaying() });
-  showTime();
-}
-
-function timeAt(track, event) {
-  const box = track.getBoundingClientRect();
-  return clamp((event.clientX - box.left) / box.width, 0, 1) * doc.duration_ms;
-}
-
-function scrub(track) {
-  track.addEventListener("pointerdown", (down) => {
-    if (down.target !== track) return;
-    track.setPointerCapture(down.pointerId);
-    seek(timeAt(track, down));
-    track.onpointermove = (move) => seek(timeAt(track, move));
-    track.onpointerup = track.onpointercancel = () => { track.onpointermove = null; };
-  });
+  goTo(at);
 }
 
 function showTime() {
   if (document.activeElement !== $("time") || playing) $("time").value = Math.round(time);
-  for (const head of document.querySelectorAll(".head")) head.style.transform = `translateX(${time / doc.duration_ms * 100}%)`;
-  updateControls.forEach((update) => update());
 }
 
 function draw() {
-  const params = {};
-  for (const [title, param] of Object.entries(scene.params)) {
-    params[`param_${title.replaceAll("_", "U")}`] = valueAt(param, at());
-  }
-  const colors = chip && (chipColors?.length === scene.leds * 4 ? chipColors : new Uint8Array(scene.leds * 4));
-  const frame = { t: at() / 1000, progress: at() / doc.duration_ms, params, chosen: led, colors, effects };
-  const [color] = panes.map(({ view, shown }) => shown && view?.draw({ ...frame, shown }));
-  if (!color) return;
+  if (colors?.length !== scene.leds * 4) return;
+  for (const { view, shown } of panes) if (shown) view?.draw({ chosen: led, shown, colors, effects });
+  if (led === null) return;
   const [x, y] = scene.positions?.[led] ?? [led % scene.width, Math.floor(led / scene.width)];
-  const [r, g, b] = color;
+  const [r, g, b] = colors.subarray(led * 4);
   $("led").textContent =
     `x ${Number(x.toFixed(2))}, y ${Number(y.toFixed(2))} | index ${led} | r ${r}, g ${g}, b ${b}`;
 }
 
-// The end of the loop is its start, as in player.rs.
-const at = () => Math.floor(time) % doc.duration_ms;
-
-let lastTick = performance.now();
-function tick(now) {
-  if (doc && playing) {
-    if (!chip) {
-      time = (time + now - lastTick) % doc.duration_ms;
-      stale = true;
-    }
-    showTime();
-  }
-  lastTick = now;
+function tick() {
   if (scene && stale) {
     stale = false;
     draw();
@@ -1140,6 +968,25 @@ $("names").onchange = async () => {
   }
   await open($("names").value);
 };
+const NEW_ANIMATION = `use flickerbug::*;
+
+fn main() {
+    let mut leds = panel!(32, 16);
+    loop {
+        let t = seconds();
+
+        for y in 0..leds.height {
+            for x in 0..leds.width {
+                let hue = x as f32 / 32.0 + t * 0.2;
+                leds.set(x, y, hsv(hue, 1.0, 0.15));
+            }
+        }
+        leds.text(BIG, "Hello", 3, 4, WHITE);
+
+        leds.show();
+    }
+}
+`;
 $("create").onclick = () => {
   $("new-dialog").returnValue = "";
   $("new-dialog").showModal();
@@ -1147,66 +994,13 @@ $("create").onclick = () => {
 $("new-dialog").onclose = async () => {
   if ($("new-dialog").returnValue !== "create") return;
   const created = $("new-name").value;
-  const code = "color * (0.5 + 0.5 * sin((progress + x / width) * 6.2832))\n";
-  const params = { color: { keys: [{ at_ms: 0, value: "#ff8800" }] } };
-  const animation = { width: 16, height: 16, duration_ms: 2000, code, params };
-  const response = await put(created, { revision: null, animation });
+  const response = await put(created, { revision: null, code: NEW_ANIMATION });
   if (!response.ok) return say(response.status === 409 ? `${created} already exists.` : await response.text());
   await refreshNames();
   await open(created);
 };
-$("undo").onclick = () => {
-  doc = JSON.parse(undo.pop());
-  lastGroup = null;
-  changed();
-  render();
-};
-for (const [id, field] of [["width", "width"], ["height", "height"], ["duration", "duration_ms"]]) {
-  $(id).onchange = () => {
-    change(() => { doc[field] = Math.round($(id).valueAsNumber) || 0; });
-    time = 0;
-    renderParams();
-  };
-}
-$("target-fps").onchange = () => change(() => { doc.target_fps = Math.round($("target-fps").valueAsNumber) || null; });
-$("use-matrix").onclick = () => {
-  if (!doc.strips?.length) return;
-  change(() => { doc.strips = []; });
-  renderDevice();
-};
-$("use-strips").onclick = () => { if (!doc.strips?.length) addStrip(); };
-$("add-strip").onclick = addStrip;
-$("code").oninput = () => {
-  change(() => { doc.code = $("code").value; }, "code");
-  colorCode();
-};
-$("add-bitmap").onsubmit = (event) => {
-  event.preventDefault();
-  const title = event.target.elements.name.value;
-  if (doc.bitmaps?.[title]) return say("This bitmap cannot be added.");
-  const smiley = ".#.#.\n.....\n#...#\n.###.\n";
-  change(() => { doc.bitmaps = { ...doc.bitmaps, [title]: smiley }; });
-  event.target.reset();
-  renderBitmaps();
-};
-$("add-param").onsubmit = (event) => {
-  event.preventDefault();
-  const form = event.target.elements;
-  if (doc.params[form.name.value]) return say("This param cannot be added.");
-  const value = form.kind.value === "color" ? "#ffffff" : 0.5;
-  const limits = form.kind.value === "color" ? {} : { min: 0, max: 1 };
-  change(() => { doc.params[form.name.value] = { ...limits, keys: [{ at_ms: 0, value }] }; });
-  event.target.reset();
-  renderParams();
-};
-
-$("ease").onchange = () => change(() => { selected.ease = $("ease").value; });
-$("remove-key").onclick = () => {
-  const { keys } = selectedParam();
-  change(() => { keys.splice(keys.indexOf(selected), 1); });
-  selected = null;
-  showParams();
-};
+$("undo").onclick = () => editor.undo();
+$("clear-console").onclick = clearConsole;
 
 const tabs = [...document.querySelectorAll("[role=tab]")];
 function openTab(tab) {
@@ -1255,13 +1049,6 @@ resizable({
   currentSize: () => $("editor").offsetWidth / innerWidth * 100,
   keys: { ArrowLeft: -2, ArrowRight: 2 },
 });
-resizable({
-  divider: $("params-divider"), property: "--params-height", unit: "vh", low: 12, high: 60,
-  sizeAt: (event) => (1 - event.clientY / innerHeight) * 100,
-  currentSize: () => $("timeline").offsetHeight / innerHeight * 100,
-  keys: { ArrowUp: 2, ArrowDown: -2 },
-});
-
 for (const button of $("effects").querySelectorAll("button")) {
   button.ariaPressed = Boolean(effects[button.value]);
   button.onclick = () => {
@@ -1287,8 +1074,12 @@ systemTheme.onchange = showTheme;
 showTheme();
 $("use-gpu").onclick = () => useChip(false);
 $("use-chip").onclick = () => useChip(true);
-document.onvisibilitychange = () => chip?.postMessage({ playing: isChipPlaying() });
+document.onvisibilitychange = () => {
+  chip?.postMessage({ playing: isChipPlaying() });
+  runner?.postMessage({ playing: isRunnerPlaying() });
+};
 $("play").onclick = () => setPlaying(!playing);
+$("restart").onclick = () => goTo(0);
 $("back").onclick = () => seek(Math.ceil(time / FRAME_MS - 1) * FRAME_MS);
 $("forward").onclick = () => seek(Math.floor(time / FRAME_MS + 1) * FRAME_MS);
 $("time").onfocus = () => setPlaying(false);
@@ -1317,7 +1108,6 @@ for (const pane of panes) {
 }
 new ResizeObserver(() => { stale = true; }).observe($("leds"));
 new ResizeObserver(arrange).observe($("stage"));
-scrub($("ruler"));
 document.onkeydown = (event) => {
   if (event.key !== " " || event.target !== document.body) return;
   event.preventDefault();
@@ -1333,22 +1123,42 @@ $("export").onchange = async () => {
   const [target, format] = [name, $("export").value];
   $("export").value = "";
   if (changes !== savedChanges) return say("Wait until the last change is saved, then export again.");
-  if (format === "rust") {
-    const response = await api(`/${target}/rust`);
-    const text = await response.text();
-    if (response.ok) showText("Standalone no_std module, needs the rgb and libm crates.", ...highlight(text));
-    else say(text);
-    return;
-  }
+  if (format === "project") return download(`/api/animations/${target}/project`, `${target}.tar`);
+  if (format === "firmware") return download(`/api/animations/${target}/firmware`, `${target}.bin`);
+  const seconds = await askLength(target);
+  if (!seconds) return;
   const response = await fetch("/api/exports", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: target, format }),
+    body: JSON.stringify({ name: target, format, seconds }),
   });
   if (!response.ok) return say(await response.text());
   startedExports.add(await response.json());
   await showExports();
 };
+
+// Each animation has its own length, because it often loops after some time.
+function askLength(target) {
+  const key = `length ${target}`;
+  $("length").value = localStorage.getItem(key) ?? DEFAULT_LENGTH_S;
+  $("length-dialog").returnValue = "";
+  $("length-dialog").showModal();
+  return new Promise((resolve) => {
+    $("length-dialog").onclose = () => {
+      if ($("length-dialog").returnValue !== "export") return resolve(null);
+      localStorage.setItem(key, $("length").value);
+      resolve($("length").valueAsNumber);
+    };
+  });
+}
+
+async function download(url, file) {
+  const response = await fetch(url);
+  if (!response.ok) return say(await response.text());
+  const href = URL.createObjectURL(await response.blob());
+  h("a", { href, download: file }).click();
+  URL.revokeObjectURL(href);
+}
 
 // Exports
 
@@ -1413,7 +1223,8 @@ $("connect").onclick = () => showText(
 );
 $("copy").onclick = () => navigator.clipboard.writeText($("text").textContent);
 
-loadCosts();
+loadReference();
+editor.connectLanguage((isThere) => { $("code").dataset.language = isThere ? "ready" : "missing"; });
 poll();
 requestAnimationFrame(tick);
 if (!panes[0].view) say("The preview needs WebGL 2, which this browser does not offer.");

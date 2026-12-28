@@ -1,195 +1,221 @@
-//! Turns an animation into LED colours.
+//! Runs an animation and hands out its frames.
+//!
+//! Node does that with the same code as the browser, and keeps the program away from this computer.
 
-use std::array::from_fn;
-
-use rgb::RGB8;
-
-use crate::{
-    animation::{Animation, Ease, KeyValue, Param},
-    formula::{self, Formula, LANES, Type, Value, Values},
-    layout::Layout,
-    runtime,
+use std::{
+    fs,
+    io::{self, BufRead, BufReader, ErrorKind, Read},
+    process::{Child, Command, Stdio},
+    sync::mpsc::{self, Receiver, SyncSender},
+    thread,
+    time::Duration,
 };
 
+use rgb::RGB8;
+use tempfile::TempDir;
+
+use crate::{layout::Layout, project};
+
 pub const FRAME_MS: u32 = 20;
-const MAX_DURATION_MS: u32 = 60_000;
-const MAX_TARGET_FPS: u32 = 1000;
+/// A program that runs says so more often.
+const LONGEST_SILENCE: Duration = Duration::from_secs(10);
+const FRAMES_AHEAD: usize = 2;
+const MAX_PRINTED: usize = 100;
 
-/// The side of the square of LEDs that is computed at once.
-const BLOCK: usize = LANES.isqrt();
-
-/// The first three differ per LED.
-pub const VARIABLES: [(&str, Type); 8] = [
-    ("x", Type::Number),
-    ("y", Type::Number),
-    ("index", Type::Number),
-    ("width", Type::Number),
-    ("height", Type::Number),
-    ("leds", Type::Number),
-    ("t", Type::Number),
-    ("progress", Type::Number),
+pub const FILES: &[(&str, &str)] = &[
+    ("console.js", include_str!("player/console.js")),
+    ("program.js", include_str!("player/program.js")),
+    ("frames.js", include_str!("player/frames.js")),
+    ("worker.js", include_str!("player/worker.js")),
 ];
-
-const NAME_RULE: &str = "use a unique lowercase name that is not a built-in variable or function";
-
-fn is_free_name(name: &str) -> bool {
-    formula::is_plain_name(name) && !VARIABLES.iter().any(|(taken, _)| *taken == name)
-}
 
 pub struct Player {
     pub layout: Layout,
-    pub duration_ms: u32,
-    pub formula: Formula,
-    pub params: Vec<(String, Track)>,
-    /// LEDs that are computed together are close to each other, so they rarely need both branches of an `if`.
-    order: Vec<usize>,
+    dir: TempDir,
 }
 
-pub enum Track {
-    Number(Vec<runtime::Key<f32>>),
-    Color(Vec<runtime::Key<runtime::Color>>),
+/// The frames in the order of time.
+pub struct Frames {
+    node: Child,
+    messages: Receiver<Message>,
+    left: u32,
+    layout: Layout,
+    /// The program had to start again on the way, because it would have taken too long to get there.
+    /// Animations that remember things between frames look different then.
+    pub is_fresh: bool,
+    /// The last lines that the program printed so far, each with its time.
+    pub printed: String,
+}
+
+enum Message {
+    Layout(Layout),
+    Frame(Vec<RGB8>),
+    Alive,
+    Fresh,
+    Printed(String),
+    Failed(String),
+}
+
+fn failed(error: io::Error) -> String {
+    format!("the animation could not run: {error}")
 }
 
 impl Player {
-    /// Fails with a message for the author if the animation is not valid.
-    pub fn new(animation: &Animation) -> Result<Self, String> {
-        let layout = Layout::new(animation)?;
-        let duration_ms = animation.duration_ms;
-        if !(FRAME_MS..=MAX_DURATION_MS).contains(&duration_ms) {
-            return Err(format!(
-                "duration_ms must be between {FRAME_MS} and {MAX_DURATION_MS}"
-            ));
+    /// Fails with a message for the author if the code does not compile or shows nothing.
+    pub fn new(code: &str) -> Result<Self, String> {
+        let build = project::build(code)?;
+        let dir = tempfile::tempdir().map_err(failed)?;
+        for (file, content) in FILES {
+            fs::write(dir.path().join(file), content).map_err(failed)?;
         }
-        if animation
-            .target_fps
-            .is_some_and(|fps| !(1..=MAX_TARGET_FPS).contains(&fps))
-        {
-            return Err(format!("target_fps must be between 1 and {MAX_TARGET_FPS}"));
-        }
-
-        let mut variables = VARIABLES.to_vec();
-        let mut params = Vec::new();
-        for (name, param) in &animation.params {
-            let track = Track::new(name, param)?;
-            variables.push((name, track.kind()));
-            params.push((name.clone(), track));
-        }
-        for (name, rows) in &animation.bitmaps {
-            if !is_free_name(name) || animation.params.contains_key(name) {
-                return Err(format!("bitmap {name:?}: {NAME_RULE}"));
-            }
-            if rows.contains(|pixel| !matches!(pixel, '#' | '.' | '\n')) {
-                return Err(format!("bitmap {name:?}: only use # and . in rows"));
-            }
-        }
-        let formula = Formula::compile(&animation.code, &variables, &animation.bitmaps)
-            .map_err(|error| format!("code: {error}"))?;
-        Ok(Self {
-            order: order(&layout),
-            layout,
-            duration_ms,
-            formula,
-            params,
-        })
+        fs::write(dir.path().join("package.json"), r#"{ "type": "module" }"#).map_err(failed)?;
+        fs::write(dir.path().join("program.wasm"), build.program()?).map_err(failed)?;
+        let layout = start(&dir, 0, 1, 1)?.layout.clone();
+        Ok(Self { layout, dir })
     }
 
-    pub fn frame(&self, t_ms: u32) -> Vec<RGB8> {
-        let t_ms = (t_ms % self.duration_ms) as f32;
-        let number = |value: f32| Value::Number(Values::Same(value));
-        let mut variables = vec![
-            number(0.0),
-            number(0.0),
-            number(0.0),
-            number(self.layout.width as f32),
-            number(self.layout.height as f32),
-            number(self.layout.leds as f32),
-            number(t_ms / 1000.0),
-            number(t_ms / self.duration_ms as f32),
-        ];
-        variables.extend(self.params.iter().map(|(_, track)| track.at(t_ms)));
-        let mut memory = self.formula.memory(variables);
-
-        let mut leds = vec![RGB8::default(); self.layout.leds];
-        for chunk in self.order.chunks(LANES) {
-            // The last chunk repeats its last LED to fill all lanes.
-            let index: [usize; LANES] = from_fn(|lane| chunk[lane.min(chunk.len() - 1)]);
-            let position = index.map(|led| self.layout.position(led));
-            memory[0] = Value::Number(Values::each(|lane| position[lane][0]));
-            memory[1] = Value::Number(Values::each(|lane| position[lane][1]));
-            memory[2] = Value::Number(Values::each(|lane| index[lane] as f32));
-            for (&led, color) in chunk.iter().zip(&*self.formula.eval(&mut memory).lanes()) {
-                leds[led] = color.to_rgb8();
-            }
-        }
-        leds
+    /// `count` frames, evenly spaced from one time to another, which is not part of it.
+    pub fn play(&self, from_ms: u32, to_ms: u32, count: u32) -> Result<Frames, String> {
+        start(&self.dir, from_ms, to_ms, count)
     }
 }
 
-fn order(layout: &Layout) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..layout.leds).collect();
-    if layout.positions.is_none() {
-        order.sort_by_key(|led| (led / layout.width / BLOCK, led % layout.width / BLOCK));
+fn start(dir: &TempDir, from_ms: u32, to_ms: u32, count: u32) -> Result<Frames, String> {
+    let mut node = Command::new("node")
+        .args(["frames.js", "program.wasm"])
+        .args([from_ms, to_ms, count].map(|number| number.to_string()))
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| match error.kind() {
+            ErrorKind::NotFound => "install Node 20 or newer to run animations".to_string(),
+            _ => failed(error),
+        })?;
+    let output = node.stdout.take().expect("stdout is piped");
+    let mut errors = node.stderr.take().expect("stderr is piped");
+    let (sender, messages) = mpsc::sync_channel(FRAMES_AHEAD);
+    thread::spawn(move || {
+        // Fails when the program ends or nobody wants more frames.
+        if receive(BufReader::new(output), &sender).is_err() {
+            let mut reason = String::new();
+            let _ = errors.read_to_string(&mut reason);
+            let _ = sender.send(Message::Failed(reason.trim().into()));
+        }
+    });
+    let mut frames = Frames {
+        node,
+        messages,
+        left: count,
+        layout: Layout {
+            width: 0,
+            height: 0,
+            leds: 0,
+            positions: None,
+            spacing: 1.0,
+            target_fps: None,
+        },
+        is_fresh: false,
+        printed: String::new(),
+    };
+    match frames.next_message()? {
+        Message::Layout(layout) => frames.layout = layout,
+        _ => return Err("the animation did not say where its LEDs are".into()),
     }
-    order
+    Ok(frames)
 }
 
-impl Track {
-    fn new(name: &str, param: &Param) -> Result<Self, String> {
-        let error = |message: &str| Err(format!("param {name:?}: {message}"));
-        if !is_free_name(name) {
-            return error(NAME_RULE);
-        }
-        if [param.min, param.max]
-            .iter()
-            .flatten()
-            .any(|limit| !limit.is_finite())
-        {
-            return error("min and max must be finite numbers");
-        }
-        if !param.keys.is_sorted_by(|a, b| a.at_ms < b.at_ms) {
-            return error("keys must be sorted by at_ms without duplicates");
-        }
+fn receive(mut output: impl BufRead, sender: &SyncSender<Message>) -> io::Result<()> {
+    let send = |message| {
+        sender
+            .send(message)
+            .map_err(|_| io::Error::from(ErrorKind::BrokenPipe))
+    };
+    let mut line = String::new();
+    output.read_line(&mut line)?;
+    let layout: Layout = serde_json::from_str(&line)?;
+    let mut bytes = vec![0; layout.leds * 3];
+    send(Message::Layout(layout))?;
+    loop {
+        let mut kind = [0];
+        output.read_exact(&mut kind)?;
+        send(match kind[0] {
+            0 => Message::Alive,
+            1 => {
+                output.read_exact(&mut bytes)?;
+                let leds = bytes.as_chunks().0.iter();
+                Message::Frame(leds.map(|&[r, g, b]| RGB8 { r, g, b }).collect())
+            }
+            2 => Message::Fresh,
+            _ => {
+                let mut length = [0; 4];
+                output.read_exact(&mut length)?;
+                let mut text = vec![0; u32::from_le_bytes(length) as usize];
+                output.read_exact(&mut text)?;
+                Message::Printed(String::from_utf8_lossy(&text).into_owned())
+            }
+        })?;
+    }
+}
 
-        let mut numbers = Vec::new();
-        let mut colors = Vec::new();
-        for key in &param.keys {
-            let at_ms = key.at_ms as f32;
-            let ease = match key.ease {
-                Ease::Linear => runtime::Ease::Linear,
-                Ease::Smooth => runtime::Ease::Smooth,
-                Ease::Hold => runtime::Ease::Hold,
-            };
-            match key.value {
-                KeyValue::Number(value) if !value.is_finite() => {
-                    return error("values must be finite numbers");
+impl Frames {
+    fn print(&mut self, text: &str) {
+        self.printed += text;
+        let lines = self.printed.lines().count();
+        if lines > MAX_PRINTED {
+            let kept = self.printed.lines().skip(lines - MAX_PRINTED);
+            self.printed = kept.map(|line| format!("{line}\n")).collect();
+        }
+    }
+
+    fn next_message(&mut self) -> Result<Message, String> {
+        match self.messages.recv_timeout(LONGEST_SILENCE) {
+            Ok(Message::Failed(reason)) if reason.is_empty() => {
+                Err("the animation stopped without a reason".into())
+            }
+            Ok(Message::Failed(reason)) => Err(reason),
+            Ok(message) => Ok(message),
+            Err(_) => Err(format!(
+                "the animation showed nothing for {} seconds: call leds.show() in the loop, \
+                 and sleep_ms instead of waiting for millis",
+                LONGEST_SILENCE.as_secs()
+            )),
+        }
+    }
+}
+
+impl Iterator for Frames {
+    type Item = Result<Vec<RGB8>, String>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left == 0 {
+            return None;
+        }
+        loop {
+            match self.next_message() {
+                Ok(Message::Frame(leds)) => {
+                    self.left -= 1;
+                    return Some(Ok(leds));
                 }
-                KeyValue::Number(value) => numbers.push(runtime::Key { at_ms, value, ease }),
-                KeyValue::Color(color) => colors.push(runtime::Key {
-                    at_ms,
-                    value: color.to_color(),
-                    ease,
-                }),
+                Ok(Message::Fresh) => {
+                    self.is_fresh = true;
+                    self.printed.clear();
+                }
+                Ok(Message::Printed(text)) => self.print(&text),
+                Ok(_) => {}
+                Err(error) => {
+                    self.left = 0;
+                    return Some(Err(error));
+                }
             }
         }
-        match (numbers.is_empty(), colors.is_empty()) {
-            (false, true) => Ok(Track::Number(numbers)),
-            (true, false) => Ok(Track::Color(colors)),
-            (true, true) => error("needs at least one key"),
-            (false, false) => error("keys must be all numbers or all colours"),
-        }
     }
+}
 
-    pub fn kind(&self) -> Type {
-        match self {
-            Track::Number(_) => Type::Number,
-            Track::Color(_) => Type::Color,
-        }
-    }
-
-    fn at(&self, t_ms: f32) -> Value {
-        match self {
-            Track::Number(keys) => Value::Number(Values::Same(runtime::keyed(t_ms, keys))),
-            Track::Color(keys) => Value::Color(Values::Same(runtime::keyed(t_ms, keys))),
-        }
+impl Drop for Frames {
+    fn drop(&mut self) {
+        let _ = self.node.kill();
+        let _ = self.node.wait();
     }
 }

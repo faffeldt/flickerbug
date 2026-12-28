@@ -1,13 +1,10 @@
-//! Encodes the whole loop as a GIF or video with ffmpeg.
+//! Encodes an animation as a GIF or video with ffmpeg.
 
 use std::{
     io::{self, ErrorKind, Read, Write},
     path::Path,
     process::{Child, Command, ExitStatus, Stdio},
-    sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
-        mpsc,
-    },
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
     thread,
     time::Duration,
 };
@@ -17,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     image::Image,
-    player::{FRAME_MS, Player},
+    player::{FRAME_MS, Frames, Player},
 };
 
 const MAX_PITCH: usize = 40;
@@ -69,7 +66,7 @@ impl Format {
 
     fn encoder(self) -> &'static [&'static str] {
         match self {
-            // One palette per frame keeps ffmpeg from holding the whole loop in memory.
+            // One palette per frame keeps ffmpeg from holding the whole video in memory.
             Format::Gif => &[
                 "-filter_complex",
                 "split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1:dither=none",
@@ -117,13 +114,14 @@ pub struct Progress {
     pub is_cancelled: AtomicBool,
 }
 
-pub fn frames(player: &Player) -> u32 {
-    player.duration_ms.div_ceil(FRAME_MS)
+pub fn frames(seconds: f32) -> u32 {
+    (seconds * 1000.0 / FRAME_MS as f32).round().max(1.0) as u32
 }
 
 /// Not into a pipe, because some formats need to seek.
 pub fn encode(
     player: &Player,
+    seconds: f32,
     format: Format,
     path: &Path,
     progress: &Progress,
@@ -160,19 +158,20 @@ pub fn encode(
     let input = ffmpeg.stdin.take().expect("stdin is piped");
     let mut errors = ffmpeg.stderr.take().expect("stderr is piped");
 
-    let draw = |frame| {
+    let draw = |leds: &[RGB8]| {
         let mut image = Image::new(width, height, RGB8::default());
-        let leds = player.frame(frame * FRAME_MS);
-        image.leds(0, 0, pitch as f32, layout, &leds);
+        image.leds(0, 0, pitch as f32, layout, leds);
         image.pixels
     };
+    let count = frames(seconds);
+    let played = player.play(0, count * FRAME_MS, count);
     thread::scope(|scope| {
         let reason = scope.spawn(move || {
             let mut reason = Vec::new();
             let _ = errors.read_to_end(&mut reason);
             String::from_utf8_lossy(&reason).trim().to_string()
         });
-        let sent = send_frames(input, frames(player), draw, progress);
+        let sent = played.and_then(|frames| send_frames(input, frames, draw, progress));
         let status = wait(&mut ffmpeg, progress).map_err(|error| error.to_string())?;
         if progress.is_cancelled.load(Relaxed) {
             return Err("cancelled".into());
@@ -181,42 +180,27 @@ pub fn encode(
             let reason = reason.join().unwrap_or_default();
             return Err(format!("ffmpeg failed: {reason}"));
         }
-        sent.map_err(|error| error.to_string())
+        sent
     })
 }
 
-/// Draws on all cores while ffmpeg encodes. Every thread is at most two frames ahead, which limits the memory.
+/// Stops early without an error if the export is cancelled.
 fn send_frames(
     mut input: impl Write,
-    frames: u32,
-    draw: impl Fn(u32) -> Vec<u8> + Sync,
+    frames: Frames,
+    draw: impl Fn(&[RGB8]) -> Vec<u8>,
     progress: &Progress,
-) -> io::Result<()> {
-    let threads = thread::available_parallelism().map_or(1, usize::from);
-    let draw = &draw;
-    thread::scope(|scope| {
-        let drawn: Vec<_> = (0..threads)
-            .map(|first| {
-                let (sender, receiver) = mpsc::sync_channel(1);
-                scope.spawn(move || {
-                    (0..frames)
-                        .skip(first)
-                        .step_by(threads)
-                        .try_for_each(|frame| sender.send(draw(frame)))
-                });
-                receiver
-            })
-            .collect();
-        for (frame, drawn) in (0..frames).zip(drawn.iter().cycle()) {
-            if progress.is_cancelled.load(Relaxed) {
-                break;
-            }
-            let image = drawn.recv().expect("drawing a valid animation cannot fail");
-            input.write_all(&image)?;
-            progress.frames_done.store(frame + 1, Relaxed);
+) -> Result<(), String> {
+    for (frame, leds) in (1..).zip(frames) {
+        if progress.is_cancelled.load(Relaxed) {
+            break;
         }
-        Ok(())
-    })
+        input
+            .write_all(&draw(&leds?))
+            .map_err(|error| error.to_string())?;
+        progress.frames_done.store(frame, Relaxed);
+    }
+    Ok(())
 }
 
 fn wait(ffmpeg: &mut Child, progress: &Progress) -> io::Result<ExitStatus> {

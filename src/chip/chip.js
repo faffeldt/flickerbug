@@ -1,6 +1,6 @@
 // An ESP32-C3 with an LED strip at one of its pins.
 //
-// It contains what the firmware in `src/firmware` uses. Other registers only remember what was written to them.
+// It contains what the firmware in `project` uses. Other registers only remember what was written to them.
 
 import { TICKS_PER_MS } from "./clock.js";
 import { decode } from "./riscv.js";
@@ -25,11 +25,20 @@ const RMT_SIG_OUT0 = 51;
 const SYSTIMER_UNIT0_OP = 0x60023004;
 const SYSTIMER_UNIT0_VALUE_HI = 0x60023040;
 const SYSTIMER_UNIT0_VALUE_LO = 0x60023044;
+const SYSTIMER_TARGET0_HI = 0x6002301c;
+const SYSTIMER_TARGET0_LO = 0x60023020;
+const SYSTIMER_COMP0_LOAD = 0x60023050;
+const SYSTIMER_INT_ENA = 0x60023064;
+const SYSTIMER_INT_CLR = 0x6002306c;
 const SYSTIMER_VALUE_VALID = 1 << 29;
 const SYSTIMER_TICKS = 30; // 16 MHz.
+const USB_SERIAL_EP1 = 0x60043000;
+const USB_SERIAL_EP1_CONF = 0x60043004;
+const USB_SERIAL_DATA_FREE = 1 << 1;
 const CPU_PER_CONF = 0x600c0008;
 const SYSCLK_CONF = 0x600c0058;
 const RMT_INTR_MAP = 0x600c2070;
+const SYSTIMER_TARGET0_INT_MAP = 0x600c2094;
 const CPU_INT_ENABLE = 0x600c2104;
 const CPU_INT_PRI = 0x600c2114;
 const CPU_INT_THRESH = 0x600c2194;
@@ -50,6 +59,8 @@ export class Chip {
   /// The time since the start, and how much of it the CPU slept.
   now;
   slept;
+  /// What the firmware wrote to the USB port, as bytes. Whoever reads it can empty it.
+  printed;
 
   #leds;
   #uptimeAtStart;
@@ -58,6 +69,9 @@ export class Chip {
   #control;
   #devices;
   #rmt;
+  /// When the system timer sends its interrupt, and whether it did.
+  #alarm;
+  #isAlarmOn;
   /// Ticks per cycle of the CPU.
   #cycle;
   /// The running code spends a budget of cycles until then.
@@ -94,7 +108,8 @@ export class Chip {
     this.now = this.slept = this.#end = 0;
     this.#uptimeAtStart = uptimeMs * TICKS_PER_MS;
     this.#pc = BOOT_START;
-    this.#isSleeping = false;
+    this.#isSleeping = this.#isAlarmOn = false;
+    this.#alarm = Infinity;
     this.#profile?.restart();
     this.#control = new Map([[CSR.mstatus, MACHINE]]);
     new Uint8Array(this.#memory.buffer, WINDOW + RAM_START - WINDOW_START, RAM_SIZE).fill(0);
@@ -106,6 +121,8 @@ export class Chip {
     this.#devices = new Uint32Array(DEVICES_SIZE / 4);
     this.#devices[SYSCLK_CONF - DEVICES_START >> 2] = 1; // Half of the 40 MHz crystal.
     this.#devices[CPU_PER_CONF - DEVICES_START >> 2] = 1 << 2;
+    this.#devices[USB_SERIAL_EP1_CONF - DEVICES_START >> 2] = USB_SERIAL_DATA_FREE;
+    this.printed = [];
     this.#cycle = this.#cycleTicks();
   }
 
@@ -121,7 +138,7 @@ export class Chip {
         this.#isSleeping = false;
         if (this.#control.get(CSR.mstatus) & MIE) this.#interrupt(line);
       }
-      const end = Math.min(until, this.#rmt.next, this.now + LONGEST_RUN);
+      const end = Math.min(until, this.#nextEvent, this.now + LONGEST_RUN);
       if (this.#isSleeping) {
         this.slept += end - this.now;
         this.#arrive(end);
@@ -147,8 +164,16 @@ export class Chip {
     return cycles;
   }
 
+  get #nextEvent() {
+    return Math.min(this.#rmt.next, this.#alarm);
+  }
+
   #arrive(time) {
     this.now = time;
+    if (this.#alarm <= time) {
+      this.#alarm = Infinity;
+      this.#isAlarmOn = true;
+    }
     if (this.#rmt.next <= time) this.#rmt.advance(time);
   }
 
@@ -183,7 +208,7 @@ export class Chip {
     this.#writeDevice(address, value >>> 0);
     // This can change when the next event is, or make an interrupt pending.
     if (this.#pendingLine()) return this.#budgetUntil(this.now);
-    return this.#budgetUntil(Math.min(this.#end, this.#rmt.next));
+    return this.#budgetUntil(Math.min(this.#end, this.#nextEvent));
   }
 
   // Devices
@@ -207,6 +232,14 @@ export class Chip {
         this.#devices[device(address)] = SYSTIMER_VALUE_VALID;
         break;
       }
+      case SYSTIMER_COMP0_LOAD: {
+        const ticks = this.#readDevice(SYSTIMER_TARGET0_HI) * 2 ** 32 + this.#readDevice(SYSTIMER_TARGET0_LO);
+        this.#alarm = Math.max(this.now, ticks * SYSTIMER_TICKS - this.#uptimeAtStart);
+        break;
+      }
+      case SYSTIMER_INT_CLR: if (value & 1) this.#isAlarmOn = false; break;
+      case USB_SERIAL_EP1: this.printed.push(value & 0xff); break;
+      case USB_SERIAL_EP1_CONF: this.#devices[device(address)] = USB_SERIAL_DATA_FREE; break;
       case CPU_PER_CONF:
       case SYSCLK_CONF: this.#cycle = this.#cycleTicks(); break;
     }
@@ -228,8 +261,12 @@ export class Chip {
 
   /// The interrupt line of the CPU that is active, or 0.
   #pendingLine() {
-    if (!this.#rmt.interrupt) return 0;
-    const line = this.#readDevice(RMT_INTR_MAP) & 31;
+    if (this.#rmt.interrupt) return this.#activeLine(RMT_INTR_MAP);
+    return this.#isAlarmOn && this.#readDevice(SYSTIMER_INT_ENA) & 1 ? this.#activeLine(SYSTIMER_TARGET0_INT_MAP) : 0;
+  }
+
+  #activeLine(map) {
+    const line = this.#readDevice(map) & 31;
     const isEnabled = this.#readDevice(CPU_INT_ENABLE) >>> line & 1;
     const priority = this.#readDevice(CPU_INT_PRI + 4 * line);
     return isEnabled && priority >= this.#readDevice(CPU_INT_THRESH) ? line : 0;

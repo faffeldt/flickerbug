@@ -34,8 +34,21 @@ const DIGITS: [[u8; 5]; 10] = [
     [7, 5, 7, 1, 7],
 ];
 
-/// One labelled cell per time in milliseconds, in reading order.
-pub fn draw(player: &Player, times: &[u32]) -> Vec<u8> {
+pub struct Sheet {
+    pub png: Vec<u8>,
+    /// Of each frame, in milliseconds.
+    pub times: Vec<u32>,
+    /// See `Frames`.
+    pub is_fresh: bool,
+    pub printed: String,
+}
+
+/// One labelled cell per frame in reading order, evenly spaced from one time to another.
+pub fn draw(player: &Player, from_ms: u32, to_ms: u32, count: u32) -> Result<Sheet, String> {
+    // The same times as in frames.js.
+    let step = |i: u32| (u64::from(to_ms - from_ms) * u64::from(i) / u64::from(count)) as u32;
+    let times: Vec<u32> = (0..count).map(|i| from_ms + step(i)).collect();
+    let mut frames = player.play(from_ms, to_ms, count)?;
     let (columns, pitch) = layout(player, times.len());
     let width = (player.layout.width as f32 * pitch).ceil() as usize;
     let height = (player.layout.height as f32 * pitch).ceil() as usize;
@@ -47,15 +60,20 @@ pub fn draw(player: &Player, times: &[u32]) -> Vec<u8> {
         BACKGROUND,
     );
 
-    for (cell, &t_ms) in times.iter().enumerate() {
+    for (cell, (&t_ms, leds)) in times.iter().zip(&mut frames).enumerate() {
         let left = GAP + cell % columns * cell_width;
         let top = GAP + cell / columns * cell_height;
         label(&mut image, left, top, t_ms);
         let top = top + LABEL_HEIGHT;
         image.rectangle(left, top, width, height, RGB8::default());
-        image.leds(left, top, pitch, &player.layout, &player.frame(t_ms));
+        image.leds(left, top, pitch, &player.layout, &leds?);
     }
-    to_png(&image)
+    Ok(Sheet {
+        png: to_png(&image),
+        times,
+        is_fresh: frames.is_fresh,
+        printed: std::mem::take(&mut frames.printed),
+    })
 }
 
 /// The number of columns and pixels per LED that show the cells as large as possible.

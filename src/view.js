@@ -1,6 +1,6 @@
-// Draws an animation on the GPU: first one pixel per LED into a texture, then that texture as dots.
+// Draws the LEDs on the GPU: their colours go into a texture, one pixel each, and that texture becomes dots.
 
-const ROW = 4096; // Same as in glsl.rs.
+const ROW = 4096; // The colours of so many LEDs are next to each other in the texture.
 const MAX_CANVAS = 4096;
 const MIN_CIRCLE_PITCH = 3;
 const DOT_SHARE = 0.75; // Of the space per LED, same as DOT in layout.rs.
@@ -139,16 +139,9 @@ export function createView(canvas) {
     gl.texImage2D(gl.TEXTURE_2D, 0, internal, ROW, height, 0, format, type, data);
   }
 
-  const [COLORS, POSITIONS, BITMAPS, DOTS, GLOWING, BLUR_X, BLUR_Y] = [0, 1, 2, 3, 4, 5, 6];
-  [COLORS, POSITIONS, BITMAPS].forEach(texture);
+  const [COLORS, POSITIONS, DOTS, GLOWING, BLUR_X, BLUR_Y] = [0, 1, 2, 3, 4, 5];
+  [COLORS, POSITIONS].forEach(texture);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.activeTexture(gl.TEXTURE0 + COLORS);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  const target = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-  gl.framebufferTexture2D(
-    gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0,
-  );
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
   // A texture to draw into, which gets its size when it is used.
@@ -182,8 +175,6 @@ export function createView(canvas) {
   const dots = program(DOT, DOT_COLOR);
   const blurring = program(CORNERS, BLUR);
   const combining = program(CORNERS, COMBINE);
-  let leds = null;
-  let source = null;
   let scene = null;
 
   // Rows of the texture that are not full need their own upload.
@@ -195,26 +186,6 @@ export function createView(canvas) {
     gl.activeTexture(gl.TEXTURE0 + COLORS);
     if (rows) put(0, ROW, rows, 0);
     if (rest) put(rows, rest, 1, rows * ROW);
-  }
-
-  function drawColors(t, progress, params) {
-    gl.viewport(0, 0, Math.min(scene.leds, ROW), Math.ceil(scene.leds / ROW));
-    gl.disable(gl.BLEND);
-    gl.useProgram(leds.program);
-    const at = leds.uniforms;
-    gl.uniform1f(at.width, scene.width);
-    gl.uniform1f(at.height, scene.height);
-    gl.uniform1f(at.leds, scene.leds);
-    gl.uniform1f(at.t, t);
-    gl.uniform1f(at.progress, progress);
-    gl.uniform1i(at.arranged, scene.positions ? 1 : 0);
-    gl.uniform1i(at.positions, POSITIONS);
-    gl.uniform1i(at.bitmaps, BITMAPS);
-    for (const [name, value] of Object.entries(params)) {
-      if (Array.isArray(value)) gl.uniform3fv(at[name] ?? null, value);
-      else gl.uniform1f(at[name] ?? null, value);
-    }
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   // Mixes the picture in `from` with a blurred copy of itself. `space` is the size of one LED in pixels.
@@ -261,16 +232,9 @@ export function createView(canvas) {
   }
 
   return {
-    // `next` is the scene from the server plus the width and height it was made for.
+    // `next` is the layout of the animation.
     show(next) {
-      if (next.shader !== source) {
-        const compiled = program(CORNERS, next.shader);
-        if (leds) gl.deleteProgram(leds.program);
-        leds = compiled;
-        source = next.shader;
-      }
       scene = next;
-      upload(BITMAPS, gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE, Uint8Array, new TextEncoder().encode(next.bitmaps), 1);
       upload(POSITIONS, gl.RG32F, gl.RG, gl.FLOAT, Float32Array, next.positions?.flat() ?? [], 2);
       gl.activeTexture(gl.TEXTURE0 + COLORS);
       gl.texImage2D(
@@ -279,13 +243,11 @@ export function createView(canvas) {
       );
     },
 
-    // `params` maps uniform names to a number or a list of three.
     // `shown` is how to lay out the dots: at their positions if `arranged`, otherwise row by row in wiring order.
-    // `colors` are red, green, blue and alpha of all LEDs, if they are already known and the shader is not needed.
+    // `colors` are red, green, blue and alpha of all LEDs.
     // `effects` says which of `square`, `round`, `glow` and `diffuser` are on. Without a shape, LEDs have no gaps.
-    // Returns the colour of the chosen LED.
-    draw({ t, progress, params, chosen, shown, colors, effects }) {
-      if (!scene || gl.isContextLost()) return null;
+    draw({ chosen, shown, colors, effects }) {
+      if (!scene || gl.isContextLost()) return;
       const { width, height } = shown;
       const largest = Math.max(1, Math.floor(MAX_CANVAS / Math.max(width, height)));
       const pitch = Math.min(Math.max(1, Math.ceil(canvas.clientWidth * devicePixelRatio / width)), largest);
@@ -294,13 +256,8 @@ export function createView(canvas) {
         canvas.height = height * pitch;
       }
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      if (colors) uploadColors(colors);
-      else drawColors(t, progress, params);
-
-      const color = new Uint8Array(4);
+      uploadColors(colors);
       const ring = chosen !== null && chosen < scene.leds;
-      if (ring) gl.readPixels(chosen % ROW, Math.floor(chosen / ROW), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, color);
 
       const { square, round, glow, diffuser } = effects;
       const hasShape = square || round;
@@ -334,13 +291,12 @@ export function createView(canvas) {
           sigma: DIFFUSER_SIGMA, sharpPart: 0, softPart: 1 / litShare(effects, pitch), haze: DIFFUSER_HAZE,
         });
       }
-      if (!ring) return null;
+      if (!ring) return;
       gl.enable(gl.BLEND);
       gl.useProgram(dots.program);
       gl.uniform1i(dot.chosen, chosen);
       gl.uniform1i(dot.ring, 1);
       gl.drawArrays(gl.POINTS, chosen, 1);
-      return color;
     },
   };
 }

@@ -5,12 +5,13 @@ use std::{io, sync::Arc};
 use axum::{
     Json, Router,
     body::Body,
-    extract::{FromRef, Path, Request, State},
+    extract::{FromRef, Path, Query, Request, State, WebSocketUpgrade},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{delete, get},
 };
+use base64::{Engine, prelude::BASE64_STANDARD};
 use futures_util::stream;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
@@ -18,17 +19,19 @@ use rmcp::transport::streamable_http_server::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    animation::Animation,
-    chip, export,
+    chip,
     exports::{Export, Exports, Overview},
     firmware::{self, Profiled},
-    formula::{COSTS, Cost, FUNCTIONS},
-    glsl::{self, Shader},
+    language,
     mcp::Mcp,
-    player::Player,
-    store::{Error, Store},
+    player::{self, Player},
+    project::{self, Problem, Project},
+    reference::{COSTS, ENTRIES, Entry},
+    store::{Error, Store, Stored},
     video::Format,
 };
+
+const MAX_VIDEO_SECONDS: f32 = 600.0;
 
 #[derive(Clone)]
 struct Shared {
@@ -50,39 +53,23 @@ impl FromRef<Shared> for Arc<Exports> {
 
 #[derive(Serialize)]
 struct Opened {
-    animation: Animation,
-    scene: Scene,
-}
-
-/// What the browser needs to draw a revision on its own.
-#[derive(Serialize)]
-struct Scene {
     revision: String,
-    shader: String,
-    bitmaps: String,
-    positions: Option<Vec<[f32; 2]>>,
-    leds: usize,
-    dot: f32,
+    code: String,
 }
 
-impl Scene {
-    fn new(revision: String, player: Player) -> Self {
-        let Shader { source, bitmaps } = glsl::shader(&player);
-        Self {
-            revision,
-            shader: source,
-            bitmaps,
-            leds: player.layout.leds,
-            dot: player.layout.dot,
-            positions: player.layout.positions,
-        }
-    }
+/// What the browser needs to run a revision on its own.
+#[derive(Serialize)]
+struct Compiled {
+    revision: String,
+    problems: Vec<Problem>,
+    /// WebAssembly in Base64, missing if there are errors.
+    program: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Save {
     revision: Option<String>,
-    animation: Animation,
+    code: String,
 }
 
 impl IntoResponse for Error {
@@ -113,13 +100,21 @@ pub fn router(store: Arc<Store>) -> Router {
             )),
         )
         .route(
-            "/highlight.js",
+            "/code.js",
             get((
                 [(header::CONTENT_TYPE, "text/javascript")],
-                include_str!("highlight.js"),
+                include_str!("code.js"),
             )),
         )
-        .route("/chip/{file}", get(chip_file))
+        .route(
+            "/codemirror.js",
+            get((
+                [(header::CONTENT_TYPE, "text/javascript")],
+                include_str!("../vendor/codemirror/codemirror.js"),
+            )),
+        )
+        .route("/chip/{file}", get(|file| script(chip::FILES, file)))
+        .route("/player/{file}", get(|file| script(player::FILES, file)))
         .route(
             "/favicon.svg",
             get((
@@ -127,14 +122,17 @@ pub fn router(store: Arc<Store>) -> Router {
                 include_str!("favicon.svg"),
             )),
         )
-        .route("/api/costs", get(costs))
+        .route("/api/reference", get(reference))
+        .route("/api/language", get(language_place))
+        .route("/api/language/server", get(language_server))
         .route("/api/animations", get(list))
         .route("/api/animations/{name}", get(open).put(save))
         .route("/api/animations/{name}/video/{format}", get(video))
         .route("/api/exports", get(list_exports).post(start_export))
         .route("/api/exports/{id}", delete(remove_export))
         .route("/api/exports/{id}/file", get(export_file))
-        .route("/api/animations/{name}/rust", get(rust))
+        .route("/api/animations/{name}/program", get(program))
+        .route("/api/animations/{name}/project", get(archive))
         .route("/api/animations/{name}/firmware", get(firmware))
         .route(
             "/api/animations/{name}/profiled-firmware",
@@ -148,35 +146,81 @@ pub fn router(store: Arc<Store>) -> Router {
         .layer(middleware::from_fn(only_local))
 }
 
-/// Keeps other websites from reaching the server through a domain that resolves to this machine.
+/// Keeps other websites from reaching the server, through a domain that resolves to this machine or directly.
+/// They could otherwise change animations and talk to rust-analyzer, which can start programs.
 async fn only_local(headers: HeaderMap, request: Request, next: Next) -> Response {
     let host = headers
         .get(header::HOST)
         .and_then(|host| host.to_str().ok())
         .unwrap_or_default();
     let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
-    if matches!(name, "localhost" | "127.0.0.1") {
+    let is_own_page = headers.get(header::ORIGIN).is_none_or(|origin| {
+        origin
+            .to_str()
+            .is_ok_and(|origin| origin == format!("http://{host}"))
+    });
+    if matches!(name, "localhost" | "127.0.0.1") && is_own_page {
         next.run(request).await
     } else {
         StatusCode::FORBIDDEN.into_response()
     }
 }
 
-/// The emulator, which runs in the browser.
-async fn chip_file(Path(file): Path<String>) -> Response {
-    let Some((_, source)) = chip::FILES.iter().find(|(name, _)| *name == file) else {
+/// Code that runs in the browser and in Node.
+async fn script(files: &[(&str, &'static str)], Path(file): Path<String>) -> Response {
+    let Some((_, source)) = files.iter().find(|(name, _)| *name == file) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     ([(header::CONTENT_TYPE, "text/javascript")], *source).into_response()
 }
 
-/// What the author can use in code, with the price of each.
-async fn costs() -> Json<Vec<Cost>> {
-    let functions = FUNCTIONS.iter().map(|function| Cost {
-        title: function.name,
-        cycles: function.cycles,
-    });
-    Json(COSTS.iter().copied().chain(functions).collect())
+#[derive(Serialize)]
+struct Reference {
+    entries: &'static [Entry],
+    costs: &'static [(&'static str, u32)],
+}
+
+async fn reference() -> Json<Reference> {
+    Json(Reference {
+        entries: &ENTRIES,
+        costs: COSTS,
+    })
+}
+
+/// Where rust-analyzer finds the project and the file that stands for the open animation.
+#[derive(Serialize)]
+struct LanguagePlace {
+    root: String,
+    file: String,
+}
+
+async fn language_place() -> Result<Json<LanguagePlace>, Error> {
+    let place = || {
+        let file = project::animation_file()?;
+        if !file.exists() {
+            Project::open("")?;
+        }
+        let uri = |path: &std::path::Path| format!("file://{}", path.display());
+        Ok(LanguagePlace {
+            root: uri(&project::dir()?),
+            file: uri(&file),
+        })
+    };
+    blocking(place).await.map(Json)
+}
+
+async fn language_server(upgrade: WebSocketUpgrade) -> Response {
+    upgrade.on_upgrade(language::connect)
+}
+
+/// For work that takes long or waits for other programs.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))?
+        .map_err(Error::Invalid)
 }
 
 async fn list(State(store): State<Arc<Store>>) -> Result<Json<Vec<String>>, Error> {
@@ -196,37 +240,67 @@ async fn open(
     {
         return Ok(StatusCode::NOT_MODIFIED.into_response());
     }
-    let (animation, player) = stored.parse()?;
-    let scene = Scene::new(stored.revision, player);
-    Ok(Json(Opened { animation, scene }).into_response())
+    Ok(Json(Opened {
+        revision: stored.revision,
+        code: stored.code,
+    })
+    .into_response())
 }
 
+/// Returns the new revision.
 async fn save(
     State(store): State<Arc<Store>>,
     Path(name): Path<String>,
-    Json(Save {
+    Json(Save { revision, code }): Json<Save>,
+) -> Result<Json<String>, Error> {
+    store.write(&name, &code, revision.as_deref()).map(Json)
+}
+
+async fn program(
+    State(store): State<Arc<Store>>,
+    Path(name): Path<String>,
+) -> Result<Json<Compiled>, Error> {
+    let Stored { revision, code } = store.read(&name)?;
+    let build = blocking(move || project::build(&code)).await?;
+    Ok(Json(Compiled {
         revision,
-        animation,
-    }): Json<Save>,
-) -> Result<Json<Scene>, Error> {
-    let player = Player::new(&animation).map_err(Error::Invalid)?;
-    let revision = store.write(&name, &animation.to_toml(), revision.as_deref())?;
-    Ok(Json(Scene::new(revision, player)))
+        problems: build.problems.clone(),
+        program: build
+            .program
+            .as_ref()
+            .map(|program| BASE64_STANDARD.encode(program)),
+    }))
 }
 
 #[derive(Deserialize)]
 struct NewExport {
     name: String,
     format: Format,
+    seconds: f32,
+}
+
+/// Runs the animation once, so the author hears about errors now and not when it is the turn of the export.
+async fn player(store: &Store, name: &str, seconds: f32) -> Result<Player, Error> {
+    if !(seconds > 0.0 && seconds <= MAX_VIDEO_SECONDS) {
+        return Err(Error::Invalid(format!(
+            "a video can have up to {MAX_VIDEO_SECONDS} seconds"
+        )));
+    }
+    let code = store.read(name)?.code;
+    blocking(move || Player::new(&code)).await
 }
 
 async fn start_export(
     State(store): State<Arc<Store>>,
     State(exports): State<Arc<Exports>>,
-    Json(NewExport { name, format }): Json<NewExport>,
+    Json(NewExport {
+        name,
+        format,
+        seconds,
+    }): Json<NewExport>,
 ) -> Result<Json<u64>, Error> {
-    let player = store.read(&name)?.player()?;
-    Ok(Json(exports.start(name, format, player).id))
+    let player = player(&store, &name, seconds).await?;
+    Ok(Json(exports.start(name, format, player, seconds).id))
 }
 
 async fn list_exports(State(exports): State<Arc<Exports>>) -> Json<Vec<Overview>> {
@@ -245,11 +319,17 @@ async fn export_file(
     download(&export).await
 }
 
+#[derive(Deserialize)]
+struct Length {
+    seconds: f32,
+}
+
 /// Exports and downloads in one request. The export stops if the client goes away.
 async fn video(
     State(store): State<Arc<Store>>,
     State(exports): State<Arc<Exports>>,
     Path((name, format)): Path<(String, Format)>,
+    Query(Length { seconds }): Query<Length>,
 ) -> Result<Response, Error> {
     struct Remove(Arc<Exports>, u64);
     impl Drop for Remove {
@@ -257,8 +337,8 @@ async fn video(
             self.0.remove(self.1);
         }
     }
-    let player = store.read(&name)?.player()?;
-    let export = exports.start(name, format, player);
+    let player = player(&store, &name, seconds).await?;
+    let export = exports.start(name, format, player, seconds);
     let _remove = Remove(exports, export.id);
     download(&export).await
 }
@@ -294,27 +374,30 @@ async fn firmware(
     State(store): State<Arc<Store>>,
     Path(name): Path<String>,
 ) -> Result<Vec<u8>, Error> {
-    let animation = store.read(&name)?.animation()?;
-    let image = tokio::task::spawn_blocking(move || firmware::build(&name, &animation))
-        .await
-        .map_err(|error| Error::Invalid(error.to_string()))?
-        .map_err(Error::Invalid)?;
-    Ok(image)
+    let code = store.read(&name)?.code;
+    blocking(move || firmware::build(&code)).await
 }
 
 async fn profiled_firmware(
     State(store): State<Arc<Store>>,
     Path(name): Path<String>,
 ) -> Result<Json<Profiled>, Error> {
-    let animation = store.read(&name)?.animation()?;
-    let profiled = tokio::task::spawn_blocking(move || firmware::profiled(&name, &animation))
-        .await
-        .map_err(|error| Error::Invalid(error.to_string()))?
-        .map_err(Error::Invalid)?;
-    Ok(Json(profiled))
+    let code = store.read(&name)?.code;
+    blocking(move || firmware::profiled(&code)).await.map(Json)
 }
 
-async fn rust(State(store): State<Arc<Store>>, Path(name): Path<String>) -> Result<String, Error> {
-    let animation = store.read(&name)?.animation()?;
-    export::to_rust(&name, &animation).map_err(Error::Invalid)
+/// The Cargo project of an animation.
+async fn archive(
+    State(store): State<Arc<Store>>,
+    Path(name): Path<String>,
+) -> Result<Response, Error> {
+    let archive = project::archive(&name, &store.read(&name)?.code)?;
+    let headers = [
+        (header::CONTENT_TYPE, "application/x-tar".to_string()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}.tar\""),
+        ),
+    ];
+    Ok((headers, archive).into_response())
 }

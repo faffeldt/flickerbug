@@ -36,7 +36,7 @@ impl Image {
     /// `pitch` is the number of pixels per unit of the layout.
     /// Where LEDs share a pixel, the brightest one wins.
     pub fn leds(&mut self, left: usize, top: usize, pitch: f32, layout: &Layout, leds: &[RGB8]) {
-        let stamp = Stamp::new(pitch, layout.dot);
+        let stamp = Stamp::new(pitch, layout.dot());
         for (i, led) in leds.iter().enumerate() {
             let [x, y] = layout.position(i).map(|at| {
                 (((at + 0.5) * pitch - stamp.size as f32 / 2.0).round()).max(0.0) as usize
