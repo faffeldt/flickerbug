@@ -93,6 +93,10 @@ let mut leds = strips!(16, 8, [Strip { leds: 60, path: &[[0.0, 0.0], [15.0, 0.0]
 The editor shows strips twice: arranged, and as one straight line in the order of the data line.
 `spiral`, `snake`, `snowflake` and `strip-arch` are examples.
 
+The animations in `animations/` are also there to learn from.
+Each one starts with a list of what it shows, and its comments explain why something is done that way.
+Start with `hello`, then `ring` and `fire`.
+
 Up to 1,048,576 LEDs are possible, for example 1024 × 1024.
 The browser needs WebGL 2.
 

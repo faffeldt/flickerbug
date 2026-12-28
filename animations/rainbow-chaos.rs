@@ -1,3 +1,13 @@
+//! Everything at once: unicorns, nyan cats, lucky cats, slogans and a broken tv in front of a sea of colours.
+//!
+//! Shows how to
+//! - build a crowded scene out of small functions, one for each thing,
+//! - draw pictures with many colours,
+//! - give each of many things its own behaviour with `random`,
+//! - change the finished picture, like the tv glitch does.
+//!
+//! It has far too many LEDs and slow functions for the chip. See `rainbow-chaos-fast` for what to do about that.
+
 use core::f32::consts::TAU;
 
 use flickerbug::*;
@@ -13,16 +23,21 @@ const GRAY_FUR: Color = rgb(0.52, 0.52, 0.58);
 fn main() {
     let mut leds = panel!(WIDTH, HEIGHT);
     loop {
-        // Everything moves in whole rounds per loop, so its end meets its start.
+        // Goes from 0 to 1 and starts again. All speeds are whole numbers of rounds per loop: whatever makes 1, 2 or 14
+        // whole rounds is back at its start when the loop starts again, so there is no visible jump.
         let progress = (millis() % LOOP_MS) as f32 / LOOP_MS as f32;
 
-        // From back to front
+        // From back to front, like painting: each step covers what was there before.
+        // The backdrop fills the whole panel, so it computes a colour for each LED.
         for i in 0..leds.len() {
             let [x, y] = leds.position(i);
             leds[i] = plasma(x, y, progress);
             leds[i] = vortex(x, y, progress, leds[i]);
             leds[i] += shock_wave(x, y, progress);
         }
+
+        // The rest covers only parts of it. Drawing just those is faster and simpler than asking for each LED what
+        // is on it.
         stars(&mut leds, progress);
         knots(&mut leds, progress);
         far_unicorns(&mut leds, progress);
@@ -39,18 +54,21 @@ fn main() {
 
 // Backdrop, computed for each LED
 
-/// Noise that bends waves of colour.
+/// Waves of colour, bent by clouds of noise until nobody recognizes them as waves.
 fn plasma(x: f32, y: f32, progress: f32) -> Color {
+    // Noise never repeats, but zigzags do. Moving through it forth and back makes it loop.
     let cloud = noise(x * 0.045 + 7.0 * zigzag(progress), y * 0.09, 7.0 * zigzag(progress + 0.25));
     let bend = cloud * 1.25;
     let slanted = sin((x * 0.022 + bend - progress * 4.0) * TAU);
     let crossing = sin((y * 0.05 - x * 0.012 + bend + progress * 3.0) * TAU);
+    // Two waves in different directions. Where both are high it is bright, where both are low it is almost black.
     let crest = 0.6 + 0.2 * (slanted + crossing);
     hsv(cloud * 1.6 + slanted * 0.12 + progress * 3.0, 1.0, crest * crest * 0.9)
 }
 
 /// Three spinning stars of rainbow arms, each wanders within its third of the panel.
 fn vortex(x: f32, y: f32, progress: f32, behind: Color) -> Color {
+    // Instead of going through all three, find the one whose third this LED is in.
     let spacing = 85.0;
     let number = floor(x / spacing);
     let center_x = (number + 0.3 + 0.4 * sway(progress * 2.0 + number * 0.33)) * spacing;
@@ -61,7 +79,9 @@ fn vortex(x: f32, y: f32, progress: f32, behind: Color) -> Color {
     }
     let angle = atan2(y - center_y, x - center_x) / TAU;
     let way = if number == 1.0 { -1.0 } else { 1.0 };
+    // A sine around the centre makes three arms. The distance bends them into a spiral, time turns them.
     let arms = 0.5 + 0.5 * sin((angle * 3.0 * way + distance * 0.06 - progress * 14.0) * TAU);
+    // Strongest in the middle. The backdrop fades in towards the edge, so there is no hard border.
     let fade = 1.0 - distance / 24.0;
     behind * (1.0 - fade) + hsv(angle + distance * 0.03 - progress * 7.0, 1.0, arms * fade * 0.9)
 }
@@ -71,13 +91,16 @@ fn shock_wave(x: f32, y: f32, progress: f32) -> Color {
     let spacing = 64.0;
     let quarter = floor(x / spacing);
     let clock = progress * 12.0 + quarter * 0.27;
+    // The whole part of the clock counts the waves, the rest says how old the current one is.
     let (wave, age) = (floor(clock) % 12.0, fract(clock));
     let center_x = (quarter + 0.3 + 0.4 * random(quarter, wave, 8.0)) * spacing;
     let center_y = random(quarter, wave, 9.0) * HEIGHT as f32;
     let from_ring = hypot(x - center_x, y - center_y) - age * 34.0;
+    // Too dark to see from here on, and `exp` is slow.
     if abs(from_ring) > 5.0 {
         return BLACK;
     }
+    // A bell curve: bright on the ring and soft to both sides.
     let light = exp(-from_ring * from_ring * 0.22) * (1.0 - age);
     hsv(age * 2.0 + quarter * 0.3, 0.7, light * 1.4)
 }
@@ -88,6 +111,8 @@ fn shock_wave(x: f32, y: f32, progress: f32) -> Color {
 fn stars(leds: &mut Leds, progress: f32) {
     for row in 0..HEIGHT / 8 {
         for column in 0..WIDTH / 8 {
+            // Each square gets its own numbers from `random`, always the same ones. So nothing has to be remembered.
+            // The last argument makes them independent of each other: place, speed and so on.
             let luck = |seed: f32| random(column as f32, row as f32, seed);
             if luck(3.0) > 0.45 {
                 continue;
@@ -95,6 +120,7 @@ fn stars(leds: &mut Leds, progress: f32) {
             let x = column * 8 + 1 + (luck(4.0) * 6.0) as i32;
             let y = row * 8 + 1 + (luck(5.0) * 6.0) as i32;
             let speed = 5.0 + floor(luck(6.0) * 12.0);
+            // The high power keeps it dark most of the time, with short flashes.
             let twinkle = pow(0.5 + 0.5 * sin((progress * speed + luck(7.0)) * TAU), 4.0);
             let color = rgb(1.0, 0.95, 0.8) * twinkle;
             leds.add(x, y, color);
@@ -110,6 +136,7 @@ fn knots(leds: &mut Leds, progress: f32) {
     for number in 0..2 {
         let left = number * 128 + 40 - round_trip(progress, 1.0);
         let top = (8.0 * sway(progress * 5.0 + number as f32 * 0.5)) as i32;
+        // Thin lines would get lost in front of so much colour.
         dim(leds, left, top, 32, 24, 0.12);
         draw(leds, KNOT, left, top, false, |_, x, _| hsv(x * 0.02 - progress * 9.0, 0.45, 0.7));
     }
@@ -119,6 +146,7 @@ fn far_unicorns(leds: &mut Leds, progress: f32) {
     for number in 0..2 {
         let left = number * 128 - 60 - round_trip(progress, 1.0);
         let stride = fract(progress * 28.0 + number as f32 * 0.37);
+        // `stride * (1 - stride)` is a parabola, the way everything flies that jumps.
         let top = 1 + (16.0 * stride * (1.0 - stride)) as i32;
         unicorn(leds, left, top, stride, true, rgb(0.5, 0.43, 0.72), 0.72, progress);
     }
@@ -134,7 +162,7 @@ fn near_unicorns(leds: &mut Leds, progress: f32) {
     }
 }
 
-/// `stride` goes from 0 to 1 with each leap.
+/// `stride` goes from 0 to 1 with each leap. Two pictures are enough to make it gallop: legs together, legs apart.
 fn unicorn(
     leds: &mut Leds,
     left: i32,
@@ -147,6 +175,7 @@ fn unicorn(
 ) {
     let pose = if stride < 0.5 { UNICORN_GATHERED } else { UNICORN_STRETCHED };
     draw(leds, pose, left, top, is_mirrored, |pixel, x, y| match pixel {
+        // The hue depends on the place in the picture, so a rainbow runs through the mane.
         b'm' => hsv(y * 0.07 - x * 0.03 - progress * 28.0, 1.0, light),
         b'h' => rgb(1.0, 0.7, 0.0) * light,
         b'p' => rgb(1.0, 0.3, 0.55) * light,
@@ -160,6 +189,7 @@ fn nyan_cats(leds: &mut Leds, progress: f32) {
     const RAINBOW_HUES: [f32; 6] = [0.0, 0.09, 0.18, 0.27, 0.6, 0.73];
     for number in 0..2 {
         let phase = number as f32;
+        // Moves in visible steps instead of smoothly, like the original.
         let step = (progress * 84.0) as i32 + number;
         let wander = (87.0 * (1.0 - 0.24 * sway(progress * 3.0 + phase * 0.3))) as i32;
         let left = number * 128 + wander + round_trip(progress, 3.0);
@@ -167,7 +197,9 @@ fn nyan_cats(leds: &mut Leds, progress: f32) {
 
         dim(leds, left - 63, top - 2, 75, 24, 0.3);
         for x in -63..12 {
+            // Every other piece of 6 LEDs is one LED higher, and they swap with each step.
             let ripple = ((x + 72) / 6 + step) % 2;
+            // 6 stripes in 15 rows, so 2.5 rows for each.
             for y in 0..15 {
                 let hue = RAINBOW_HUES[y as usize * 2 / 5];
                 put(leds, left + x, top + 1 - ripple + y, hsv(hue, 1.0, 1.0));
@@ -182,6 +214,7 @@ fn nyan_cats(leds: &mut Leds, progress: f32) {
             b'w' => WHITE,
             _ => BLACK,
         };
+        // Head and body are separate pictures that bob at different times. It looks livelier.
         let body = if step % 4 < 2 { NYAN_TAIL_UP } else { NYAN_TAIL_DOWN };
         draw(leds, body, left, top, false, colors);
         draw(leds, NYAN_HEAD, left + 21 + step / 2 % 2, top + 5 - (step + 1) / 2 % 2, false, colors);
@@ -220,6 +253,7 @@ fn winkekatzen(leds: &mut Leds, progress: f32) {
     for number in 0..3 {
         let phase = number as f32;
         let left = number * WIDTH / 3 + 28 - round_trip(progress, 1.0);
+        // Hops at the start of each beat and rests in between: a parabola, cut off where it goes below 0.
         let beat = fract(progress * (9.0 + 2.0 * phase) + phase * 0.3) - 0.5;
         let top = 5 - (4.0 * max(0.0, 1.0 - 9.0 * beat * beat)) as i32;
         let is_paw_up = fract(progress * 28.0 + phase * 0.31) < 0.5;
@@ -228,6 +262,7 @@ fn winkekatzen(leds: &mut Leds, progress: f32) {
         draw(leds, pose, left, top, false, |pixel, x, y| match pixel {
             b'f' => fur,
             b'r' => rgb(0.9, 0.0, 0.05),
+            // Bands of light run across the coin, so it looks like metal.
             b'g' => rgb(1.0, 0.68, 0.0) * (0.75 + 0.25 * sin((progress * 28.0 - (x + y) * 0.06) * TAU)),
             b'p' => rgb(1.0, 0.35, 0.45),
             _ => BLACK,
@@ -241,6 +276,8 @@ fn sparkles(leds: &mut Leds, progress: f32) {
         for column in 0..22 {
             let luck = |seed: f32| random(column as f32, row as f32, seed);
             let flash = progress * 42.0 + luck(10.0);
+            // Each flash is a new number, and that number is a new input for `random`: another place, another colour.
+            // `% 42.0` brings back the first ones at the end of the loop.
             let burst = floor(flash) % 42.0;
             if luck(burst) > 0.175 {
                 continue;
@@ -262,22 +299,28 @@ fn sparkles(leds: &mut Leds, progress: f32) {
 /// and shows static and stripes of phosphor.
 fn tv_glitch(leds: &mut Leds, progress: f32) {
     let second = progress * 14.0;
+    // Each second has its own luck. The tear needs only a part of the second, the rest is a pause.
     let slip = fract(second) * 1.4;
     if slip > 1.0 || random(floor(second), 1.0, 136.0) > 0.4 {
         return;
     }
     let tear = slip * (HEIGHT as f32 + 20.0) - 10.0;
+    // Changes 30 times per second, so the static is new in each frame.
     let tick = floor(progress * 420.0);
     for y in 0..HEIGHT {
+        // How strong it is in this line: 1 at the tear, 0 from 10 lines on.
         let torn = 1.0 - abs(y as f32 - tear) * 0.1;
         if torn <= 0.0 {
             continue;
         }
         let jitter = (random(y as f32, tick, 2.0) - 0.5) * 8.0 * torn;
+        // To the power of three only the lines close to the tear move far.
         let shift = floor(torn * torn * torn * 30.0 + jitter) as i32;
+        // A copy, because the line gets overwritten while it is read.
         let line: [Color; WIDTH as usize] = core::array::from_fn(|x| leds.get((x as i32 + shift).rem_euclid(WIDTH), y));
         let line_light = if y % 2 == 0 { 1.0 } else { 0.35 };
         for x in 0..WIDTH {
+            // Old tubes have stripes of red, green and blue. Next to the tear they shine through.
             let phosphor = [rgb(1.0, 0.1, 0.2), rgb(0.1, 1.0, 0.3), rgb(0.2, 0.3, 1.0)][x as usize % 3];
             let grain = random((x / 3) as f32, y as f32, tick);
             let snow = if grain < torn * 0.6 { torn * (0.3 + grain) } else { 0.0 };
@@ -294,7 +337,7 @@ fn zigzag(phase: f32) -> f32 {
     abs(2.0 * fract(phase) - 1.0)
 }
 
-/// Like `zigzag`, but turns around softly.
+/// Like `zigzag`, but slows down before it turns around, like something with weight.
 fn sway(phase: f32) -> f32 {
     smoothstep(0.0, 1.0, zigzag(phase))
 }
@@ -304,7 +347,8 @@ fn round_trip(progress: f32, rounds: f32) -> i32 {
     (progress * rounds * WIDTH as f32) as i32
 }
 
-/// What leaves on one side comes back on the other.
+/// What leaves on one side comes back on the other, so nothing needs a second copy at the edge.
+/// `rem_euclid` is `%` that stays positive: -1 becomes the last column.
 fn put(leds: &mut Leds, x: i32, y: i32, color: Color) {
     leds.set(x.rem_euclid(WIDTH), y, color);
 }
@@ -331,7 +375,7 @@ fn dim(leds: &mut Leds, left: i32, top: i32, width: i32, height: i32, light: f32
     }
 }
 
-/// Writes a text of which each letter has its own height and colour, and darkens what is behind it.
+/// Writes a text of which each letter has its own height and colour, and darkens what is behind it to make it readable.
 /// `style` gets the number of the letter.
 fn ribbon(leds: &mut Leds, text: &str, left: i32, top: i32, style: impl Fn(f32) -> (i32, Color)) {
     for y in top..top + 11 {
@@ -347,7 +391,8 @@ fn ribbon(leds: &mut Leds, text: &str, left: i32, top: i32, style: impl Fn(f32) 
     }
 }
 
-// Pictures
+// Pictures. Each character is a colour, the functions above say which one:
+// m mane, h horn, w white, p pink, r red, o crust, g gray or gold, f fur, # black outline, . nothing
 
 const UNICORN_GATHERED: &[&str] = &[
     "................................#.",
