@@ -161,3 +161,20 @@ fn strips_follow_their_path_one_after_the_other() {
         assert!(error.contains(reason), "{wrong}: {error}");
     }
 }
+
+#[test]
+fn constants_can_have_any_name() {
+    for shape in ["panel!(WIDTH, HEIGHT)", "strips!(WIDTH, HEIGHT, STRIPS)"] {
+        let code = format!(
+            "const WIDTH: i32 = 2;
+             const HEIGHT: i32 = 1;
+             const LEDS: usize = 2;
+             const STRIPS: [Strip; 1] = [Strip {{ leds: LEDS, path: &[[0.0, 0.0], [1.0, 0.0]] }}];
+             let mut leds = {shape};
+             leds.fill(RED);
+             leds.show();"
+        );
+        let player = program(&code).unwrap_or_else(|error| panic!("{shape}: {error}"));
+        assert_eq!(reds(&player, 0, 1, 1), [[255, 255]]);
+    }
+}
