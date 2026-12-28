@@ -1,0 +1,7 @@
+[tools]
+node = "26"
+rust = { version = "latest", targets = "riscv32imc-unknown-none-elf" }
+
+[tasks.dev]
+description = "Run the editor, optionally with another animations directory and port"
+run = "cargo run --release --"
