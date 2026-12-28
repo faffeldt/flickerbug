@@ -1,0 +1,8 @@
+[package]
+name = "flickerbug"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+libm = "0.2"
+rgb = { version = "0.8", default-features = false }

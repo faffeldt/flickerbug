@@ -1,4 +1,4 @@
-//! Animations as TOML files in one directory, the single source of truth for the browser and agents.
+//! Animations as Rust files in one directory, the single source of truth for the browser and agents.
 
 use std::{
     fs,
@@ -8,15 +8,13 @@ use std::{
     sync::Mutex,
 };
 
-use crate::{animation::Animation, player::Player};
-
 pub struct Store {
     dir: PathBuf,
     writing: Mutex<()>,
 }
 
 pub struct Stored {
-    pub text: String,
+    pub code: String,
     /// Changes whenever the file content changes.
     pub revision: String,
 }
@@ -49,22 +47,6 @@ impl From<io::Error> for Error {
     }
 }
 
-impl Stored {
-    pub fn animation(&self) -> Result<Animation, Error> {
-        Ok(self.parse()?.0)
-    }
-
-    pub fn player(&self) -> Result<Player, Error> {
-        Ok(self.parse()?.1)
-    }
-
-    pub fn parse(&self) -> Result<(Animation, Player), Error> {
-        let animation = Animation::from_toml(&self.text).map_err(Error::Invalid)?;
-        let player = Player::new(&animation).map_err(Error::Invalid)?;
-        Ok((animation, player))
-    }
-}
-
 impl Store {
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<Self> {
         let dir = dir.into();
@@ -81,9 +63,7 @@ impl Store {
             let path = entry?.path();
             let name = path.file_stem().and_then(|name| name.to_str());
             if let Some(name) = name
-                && path
-                    .extension()
-                    .is_some_and(|extension| extension == "toml")
+                && path.extension().is_some_and(|extension| extension == "rs")
                 && is_name(name)
             {
                 names.push(name.to_string());
@@ -94,21 +74,18 @@ impl Store {
     }
 
     pub fn read(&self, name: &str) -> Result<Stored, Error> {
-        let text = fs::read_to_string(self.path(name)?)?;
+        let code = fs::read_to_string(self.path(name)?)?;
         Ok(Stored {
-            revision: revision(&text),
-            text,
+            revision: revision(&code),
+            code,
         })
     }
 
-    /// Saves a valid animation and returns its new revision.
+    /// Saves an animation, even one that does not compile, and returns its new revision.
     ///
     /// `based_on` is the revision the change started from, or `None` to create a new animation.
-    pub fn write(&self, name: &str, text: &str, based_on: Option<&str>) -> Result<String, Error> {
+    pub fn write(&self, name: &str, code: &str, based_on: Option<&str>) -> Result<String, Error> {
         let path = self.path(name)?;
-        let animation = Animation::from_toml(text).map_err(Error::Invalid)?;
-        Player::new(&animation).map_err(Error::Invalid)?;
-
         let _writing = self.writing.lock().unwrap();
         let current = match self.read(name) {
             Ok(stored) => Some(stored.revision),
@@ -118,10 +95,10 @@ impl Store {
         if current.as_deref() != based_on {
             return Err(Error::Conflict);
         }
-        let unfinished = path.with_extension("toml.tmp");
-        fs::write(&unfinished, text)?;
+        let unfinished = path.with_extension("rs.tmp");
+        fs::write(&unfinished, code)?;
         fs::rename(unfinished, path)?;
-        Ok(revision(text))
+        Ok(revision(code))
     }
 
     fn path(&self, name: &str) -> Result<PathBuf, Error> {
@@ -130,7 +107,7 @@ impl Store {
                 "names can only contain lowercase letters, digits, - and _".into(),
             ));
         }
-        Ok(self.dir.join(format!("{name}.toml")))
+        Ok(self.dir.join(format!("{name}.rs")))
     }
 }
 
@@ -141,8 +118,8 @@ fn is_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-fn revision(text: &str) -> String {
+fn revision(code: &str) -> String {
     let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
+    code.hash(&mut hasher);
     format!("{:016x}", hasher.finish())
 }

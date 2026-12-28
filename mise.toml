@@ -1,7 +1,12 @@
 [tools]
 node = "26"
-rust = { version = "latest", targets = "riscv32imc-unknown-none-elf" }
+rust = { version = "latest", components = "rust-analyzer,rust-src", targets = "riscv32imc-unknown-none-elf,wasm32-unknown-unknown" }
 
 [tasks.dev]
 description = "Run the editor, optionally with another animations directory and port"
 run = "cargo run --release --"
+
+[tasks.vendor]
+description = "Bundle CodeMirror for the editor, after a change of its versions"
+dir = "vendor/codemirror"
+run = "npm ci --ignore-scripts && npm run bundle"

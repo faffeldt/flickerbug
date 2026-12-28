@@ -1,4 +1,4 @@
-//! Encodes videos in the background, one after the other because each of them already uses all cores.
+//! Encodes videos in the background, one after the other because ffmpeg already uses all cores.
 
 use std::{
     fs::{self, File},
@@ -17,8 +17,8 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
-    firmware::cache_dir,
     player::Player,
+    project::cache_dir,
     video::{self, Format, Progress},
 };
 
@@ -34,6 +34,7 @@ pub struct Export {
     pub format: Format,
     /// The animation as it was when the export was requested.
     player: Player,
+    seconds: f32,
     progress: Progress,
     state: watch::Sender<State>,
 }
@@ -100,12 +101,13 @@ impl Exports {
         }
     }
 
-    pub fn start(&self, name: String, format: Format, player: Player) -> Arc<Export> {
+    pub fn start(&self, name: String, format: Format, player: Player, seconds: f32) -> Arc<Export> {
         let export = Arc::new(Export {
             id: self.next_id.fetch_add(1, Relaxed),
             name,
             format,
             player,
+            seconds,
             progress: Progress::default(),
             state: watch::Sender::new(State::Queued),
         });
@@ -172,7 +174,13 @@ impl Export {
             .map_err(failed)?
             .into_parts();
         file.lock().map_err(failed)?;
-        video::encode(&self.player, self.format, &path, &self.progress)?;
+        video::encode(
+            &self.player,
+            self.seconds,
+            self.format,
+            &path,
+            &self.progress,
+        )?;
         Ok(Video {
             bytes: file.metadata().map_err(failed)?.len(),
             file: Mutex::new(file),
@@ -184,7 +192,7 @@ impl Export {
             State::Queued => Status::Queued,
             State::Running(since) => Status::Running {
                 frames_done: self.progress.frames_done.load(Relaxed),
-                frames: video::frames(&self.player),
+                frames: video::frames(self.seconds),
                 seconds: since.elapsed().as_secs_f32(),
             },
             State::Finished(Ok(video)) => Status::Done { bytes: video.bytes },

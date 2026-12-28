@@ -4,5 +4,5 @@
 import { readFileSync } from "node:fs";
 import { profile } from "../src/chip/profile.js";
 
-const { image, leds, duration_ms: durationMs, places } = JSON.parse(readFileSync(process.argv[2]));
-console.log(JSON.stringify(profile({ image: new Uint8Array(image), leds, durationMs, places })));
+const { image, leds, places } = JSON.parse(readFileSync(process.argv[2]));
+console.log(JSON.stringify(profile({ image: new Uint8Array(image), leds, places })));

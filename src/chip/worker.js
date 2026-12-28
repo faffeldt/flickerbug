@@ -2,8 +2,10 @@
 //
 // Gets `{ image, leds, at, playing }` for new firmware, `{ at, playing }` to start again at another time
 // and `{ playing }` to pause or continue. `at` is in milliseconds.
-// Answers with `{ uptimeMs, colors, status }`, the last two only when there are new ones, or with `{ error }`.
+// Answers with `{ uptimeMs, colors, status, lines }`, all but the first only when there are new ones, with `{ error }`,
+// or with `{ isRestarted }` when the chip starts from the beginning.
 
+import { Lines } from "/player/console.js";
 import { Chip } from "./chip.js";
 import { TICKS_PER_MS } from "./clock.js";
 
@@ -19,6 +21,7 @@ let wanted = {};
 /// When the chip would have been started if it always ran in real time.
 let origin = 0;
 let shownFrames = 0;
+let printed = new Lines();
 /// Where to continue, if the chip only ran further to show something while paused.
 let resumeAt;
 /// The state of the chip at a frame, from which the next status is measured.
@@ -48,6 +51,8 @@ function follow({ image, leds, at, playing: isPlaying }) {
   if (isPlaying) at ??= resumeAt;
   if (at !== undefined) {
     chip.start(at);
+    printed = new Lines();
+    postMessage({ isRestarted: true });
     shownFrames = 0;
   }
   if (isPlaying) {
@@ -90,7 +95,9 @@ function measure() {
 }
 
 function report() {
-  const message = { uptimeMs: chip.uptimeMs };
+  printed.add(Uint8Array.from(chip.printed), Math.floor(chip.uptimeMs));
+  chip.printed.length = 0;
+  const message = { uptimeMs: chip.uptimeMs, lines: printed.take() };
   if (chip.strip.frames !== shownFrames) {
     shownFrames = chip.strip.frames;
     message.colors = chip.strip.colors.slice();

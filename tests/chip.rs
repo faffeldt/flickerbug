@@ -2,19 +2,16 @@
 
 use std::{io::Write, process::Command};
 
-use flickerbug::{animation::Animation, chip, firmware, player::Player};
+use flickerbug::{chip, firmware, player::Player};
 use rgb::RGBA8;
 use serde_json::Value;
 
-fn check_looks_like_the_editor(name: &str, toml: &str) {
-    let animation = Animation::from_toml(toml).unwrap();
-    let player = Player::new(&animation).unwrap();
+fn check_looks_like_the_editor(name: &str, code: &str) {
+    let player = Player::new(code).unwrap();
     let mut image = tempfile::NamedTempFile::new().unwrap();
-    image
-        .write_all(&firmware::build(name, &animation).unwrap())
-        .unwrap();
+    image.write_all(&firmware::build(code).unwrap()).unwrap();
 
-    let times = [0, 1, 2].map(|third| animation.duration_ms * third / 3 + 7 * third);
+    let times = [0, 740, 1580];
     let output = Command::new("node")
         .arg("tests/chip.mjs")
         .arg(image.path())
@@ -28,8 +25,9 @@ fn check_looks_like_the_editor(name: &str, toml: &str) {
     let frames = output.stdout.chunks(player.layout.leds * 4);
     assert_eq!(frames.len(), times.len());
     for (t_ms, frame) in times.into_iter().zip(frames) {
-        let expected: Vec<RGBA8> = player
-            .frame(t_ms)
+        let leds = player.play(t_ms, t_ms + 1, 1).unwrap().next().unwrap();
+        let expected: Vec<RGBA8> = leds
+            .unwrap()
             .iter()
             .map(|led| led.with_alpha(255))
             .collect();
@@ -43,24 +41,27 @@ fn check_looks_like_the_editor(name: &str, toml: &str) {
 
 #[test]
 fn the_chip_shows_the_same_as_the_editor() {
-    check_looks_like_the_editor("everything", include_str!("exported/everything.toml"));
-    check_looks_like_the_editor("strips", include_str!("exported/strips.toml"));
+    check_looks_like_the_editor("everything", include_str!("programs/everything.rs"));
+    check_looks_like_the_editor("strips", include_str!("programs/strips.rs"));
 }
 
 #[test]
 fn the_profile_shows_which_line_is_slow() {
-    let toml = r#"
-width = 8
-height = 8
-duration_ms = 1000
-code = '''
-let cheap = x * 0.5;
-let slow = noise(x, y, t);
-rgb(cheap, slow, 0.0)
-'''
-"#;
-    let animation = Animation::from_toml(toml).unwrap();
-    let firmware = serde_json::to_value(firmware::profiled("slow", &animation).unwrap()).unwrap();
+    let code = "use flickerbug::*;
+fn main() {
+    let mut leds = panel!(8, 8);
+    loop {
+        for i in 0..leds.len() {
+            let [x, y] = leds.position(i);
+            let cheap = x * 0.5;
+            let slow = noise(x, y, seconds());
+            leds[i] = rgb(cheap, slow, 0.0);
+        }
+        leds.show();
+    }
+}
+";
+    let firmware = serde_json::to_value(firmware::profiled(code).unwrap()).unwrap();
     let mut file = tempfile::NamedTempFile::new().unwrap();
     file.write_all(firmware.to_string().as_bytes()).unwrap();
     let output = Command::new("node")
@@ -77,33 +78,40 @@ rgb(cheap, slow, 0.0)
     let missing = busy - number(&profile["cycles"]);
     assert!(missing.abs() < busy / 1000.0, "{missing} of {busy} cycles");
 
-    let source = firmware["source"].as_array().unwrap();
     let lines = profile["lines"].as_array().unwrap();
+    let count = code.lines().count() as f64;
+    assert!(
+        lines
+            .iter()
+            .all(|line| (1.0..=count).contains(&number(&line["line"]))),
+        "{lines:?}"
+    );
     let slowest = lines
         .iter()
         .max_by(|a, b| number(&a["cycles"]).total_cmp(&number(&b["cycles"])))
         .unwrap();
-    let line = slowest["line"].as_u64().unwrap() as usize;
-    assert_eq!(
-        source[line - 1].as_str().unwrap().trim(),
-        "let slow = noise(x, y, t);"
-    );
-    assert_eq!(
-        line as u64 - firmware["formula"]["start"].as_u64().unwrap(),
-        2,
-        "line of the formula"
-    );
+    assert_eq!(slowest["line"], 8);
     assert_eq!(slowest["functions"][0]["name"], "noise");
 }
 
 #[test]
 fn a_report_says_whether_the_target_is_reached() {
     let report = |target_fps: u32| {
-        let toml = format!(
-            "width = 16\nheight = 16\nduration_ms = 1000\ntarget_fps = {target_fps}\n\
-             code = \"rgb(noise(x, y, t), 0.0, 0.0)\""
+        let code = format!(
+            "use flickerbug::*;
+            fn main() {{
+                let mut leds = panel!(16, 16);
+                leds.target_fps({target_fps});
+                loop {{
+                    for i in 0..leds.len() {{
+                        let [x, y] = leds.position(i);
+                        leds[i] = rgb(noise(x, y, seconds()), 0.0, 0.0);
+                    }}
+                    leds.show();
+                }}
+            }}"
         );
-        chip::measure("target", &Animation::from_toml(&toml).unwrap()).unwrap()
+        chip::measure(&code).unwrap()
     };
     let reached = report(60);
     assert!(
@@ -111,7 +119,7 @@ fn a_report_says_whether_the_target_is_reached() {
         "{reached}"
     );
     assert!(
-        reached.contains("line 1: `rgb(noise(x, y, t), 0.0, 0.0)` (noise"),
+        reached.contains("line 8: `leds[i] = rgb(noise(x, y, seconds()), 0.0, 0.0);` (noise"),
         "{reached}"
     );
 
@@ -122,6 +130,48 @@ fn a_report_says_whether_the_target_is_reached() {
     );
     assert!(missed.contains("at most 73 LEDs"), "{missed}");
     assert!(missed.contains("faster in the slowest frame"), "{missed}");
+}
+
+#[test]
+fn sleeping_is_no_work_for_the_chip() {
+    let report = chip::measure(
+        "use flickerbug::*;
+        fn main() {
+            let mut leds = panel!(8, 8);
+            loop {
+                leds.show();
+                sleep_ms(50);
+            }
+        }",
+    )
+    .unwrap();
+    assert!(
+        report.starts_with("Misses the target of 30 fps: it sleeps too long."),
+        "{report}"
+    );
+    assert!(report.contains(": 20 fps on average"), "{report}");
+    assert!(report.contains("CPU on average: 1 %"), "{report}");
+}
+
+#[test]
+fn the_chip_prints_to_its_usb_port() {
+    let code = r#"use flickerbug::*;
+fn main() {
+    let mut leds = panel!(1, 1);
+    println!("x = {:.1} ✓", 1.5);
+    loop {
+        leds.show();
+    }
+}
+"#;
+    let mut image = tempfile::NamedTempFile::new().unwrap();
+    image.write_all(&firmware::build(code).unwrap()).unwrap();
+    let output = Command::new("node")
+        .arg("tests/chip-prints.mjs")
+        .arg(image.path())
+        .output()
+        .expect("node is installed");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "x = 1.5 ✓\n");
 }
 
 #[test]

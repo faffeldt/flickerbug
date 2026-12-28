@@ -13,15 +13,16 @@ use rmcp::{
 use serde::Deserialize;
 
 use crate::{
-    chip, export,
-    formula::{COSTS, FUNCTIONS},
-    sheet,
+    chip,
+    player::Player,
+    project, reference, sheet,
     store::{Error, Store},
 };
 
 const GUIDE: &str = include_str!("guide.md");
 const DEFAULT_FRAMES: u32 = 12;
 const MAX_FRAMES: u32 = 36;
+const DEFAULT_MS: u32 = 5000;
 
 #[derive(Clone)]
 pub struct Mcp {
@@ -36,8 +37,8 @@ struct Name {
 #[derive(Deserialize, JsonSchema)]
 struct Write {
     name: String,
-    /// The complete animation file.
-    toml: String,
+    /// The complete program.
+    code: String,
     /// The revision from read_animation or your last write. Leave out only to create a new animation.
     revision: Option<String>,
 }
@@ -47,7 +48,7 @@ struct Render {
     name: String,
     /// Default 0.
     from_ms: Option<u32>,
-    /// Exclusive, default is the end of the loop.
+    /// Exclusive, default is 5 seconds after from_ms.
     to_ms: Option<u32>,
     /// Evenly spaced frames in the range, 1 to 36, default 12. Fewer frames are drawn larger.
     frames: Option<u32>,
@@ -79,34 +80,39 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Read an animation file and its revision.",
+        description = "Read the code of an animation and its revision.",
         annotations(read_only_hint = true)
     )]
     fn read_animation(&self, Parameters(Name { name }): Parameters<Name>) -> Reply {
         let stored = self.store.read(&name).map_err(failure)?;
         Ok(CallToolResult::success(vec![
             ContentBlock::text(format!("revision: {}", stored.revision)),
-            ContentBlock::text(stored.text),
+            ContentBlock::text(stored.code),
         ]))
     }
 
     #[tool(
         description = "Create or replace an animation. Open editors show the change at once. \
-            Invalid animations are not saved and the error says why."
+            Answers with what the compiler says. Code with errors is saved, but editors keep showing what worked last."
     )]
-    fn write_animation(
+    async fn write_animation(
         &self,
         Parameters(Write {
             name,
-            toml,
+            code,
             revision,
         }): Parameters<Write>,
     ) -> Reply {
         let revision = self
             .store
-            .write(&name, &toml, revision.as_deref())
+            .write(&name, &code, revision.as_deref())
             .map_err(failure)?;
-        Ok(text(format!("saved, revision: {revision}")))
+        let build = blocking(move || project::build(&code)).await?;
+        let reply = format!("saved, revision: {revision}\n{}", build.report());
+        if build.program.is_none() {
+            return Err(CallToolResult::error(vec![ContentBlock::text(reply)]));
+        }
+        Ok(text(reply.trim_end()))
     }
 
     #[tool(
@@ -114,7 +120,7 @@ impl Mcp {
             Use it after every change. Narrow the range to check fast motion.",
         annotations(read_only_hint = true)
     )]
-    fn render_animation(
+    async fn render_animation(
         &self,
         Parameters(Render {
             name,
@@ -124,23 +130,28 @@ impl Mcp {
         }): Parameters<Render>,
     ) -> Reply {
         let stored = self.store.read(&name).map_err(failure)?;
-        let player = stored.player().map_err(failure)?;
-        let from = from_ms.unwrap_or(0).min(player.duration_ms - 1);
-        let to = to_ms
-            .unwrap_or(player.duration_ms)
-            .clamp(from + 1, player.duration_ms);
+        let from = from_ms.unwrap_or(0).min(u32::MAX - DEFAULT_MS);
+        let to = to_ms.unwrap_or(from + DEFAULT_MS).max(from + 1);
         let count = frames
             .unwrap_or(DEFAULT_FRAMES)
             .clamp(1, MAX_FRAMES)
             .min(to - from);
-        let times: Vec<u32> = (0..count).map(|i| from + (to - from) * i / count).collect();
-        let png = sheet::draw(&player, &times);
+        let sheet =
+            blocking(move || sheet::draw(&Player::new(&stored.code)?, from, to, count)).await?;
+        let mut description = format!(
+            "revision {}, frames at {:?} ms",
+            stored.revision, sheet.times
+        );
+        if sheet.is_fresh {
+            description += "\nRunning up to some of these frames would take too long, so the program was started again \
+                shortly before them. If it remembers things between frames, it looks different in reality.";
+        }
+        if !sheet.printed.is_empty() {
+            description += &format!("\nPrinted, the last lines:\n{}", sheet.printed);
+        }
         Ok(CallToolResult::success(vec![
-            ContentBlock::image(BASE64_STANDARD.encode(png), "image/png"),
-            ContentBlock::text(format!(
-                "revision {}, frames at {times:?} ms",
-                stored.revision
-            )),
+            ContentBlock::image(BASE64_STANDARD.encode(sheet.png), "image/png"),
+            ContentBlock::text(description),
         ]))
     }
 
@@ -151,49 +162,25 @@ impl Mcp {
     )]
     async fn measure_animation(&self, Parameters(Name { name }): Parameters<Name>) -> Reply {
         let stored = self.store.read(&name).map_err(failure)?;
-        let animation = stored.animation().map_err(failure)?;
-        let report = tokio::task::spawn_blocking(move || chip::measure(&name, &animation))
-            .await
-            .map_err(|error| failure(Error::Invalid(error.to_string())))?
-            .map_err(Error::Invalid)
-            .map_err(failure)?;
+        let report = blocking(move || chip::measure(&stored.code)).await?;
         Ok(text(format!("revision {}\n{report}", stored.revision)))
     }
+}
 
-    #[tool(
-        description = "Get an animation as a standalone no_std Rust module.",
-        annotations(read_only_hint = true)
-    )]
-    fn export_rust(&self, Parameters(Name { name }): Parameters<Name>) -> Reply {
-        let animation = self
-            .store
-            .read(&name)
-            .and_then(|stored| stored.animation())
-            .map_err(failure)?;
-        let source = export::to_rust(&name, &animation)
-            .map_err(Error::Invalid)
-            .map_err(failure)?;
-        Ok(text(source))
-    }
+/// For work that takes long or waits for other programs.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, CallToolResult> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| failure(Error::Invalid(error.to_string())))?
+        .map_err(|error| failure(Error::Invalid(error)))
 }
 
 #[tool_handler]
 impl ServerHandler for Mcp {
     fn get_info(&self) -> ServerConfig {
-        let functions: Vec<String> = FUNCTIONS
-            .iter()
-            .map(|function| format!("- {} (~{} cycles)", function.help, function.cycles))
-            .collect();
-        let costs: Vec<String> = COSTS
-            .iter()
-            .map(|cost| format!("- {}: ~{} cycles", cost.title, cost.cycles))
-            .collect();
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            format!(
-                "{GUIDE}\n{}\n\nOther costs on the ESP32-C3:\n{}\n",
-                functions.join("\n"),
-                costs.join("\n")
-            ),
-        )
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_instructions(format!("{GUIDE}{}", reference::to_markdown()))
     }
 }

@@ -5,7 +5,8 @@ import { TICKS_PER_MS } from "./clock.js";
 
 const MOMENTS = 16;
 const LONGEST_MS = 2000;
-const GOLDEN = 0.618034; // Multiples of it spread evenly over the loop, however many there are.
+const WINDOW_MS = 30_000; // Of the animation.
+const GOLDEN = 0.618034; // Multiples of it spread evenly over that time, however many there are.
 const CYCLE_TICKS = 3; // At 160 MHz.
 const SOFT_FLOAT = /^__\w*[sd]f/;
 
@@ -102,12 +103,12 @@ export class Profile {
   }
 }
 
-/// Runs the firmware at moments all over the loop. `places` are `[address, line, name]` for the code from there on.
+/// Runs the firmware at several moments, each time from a new start. `places` are `[address, line, name]` for the code from there on.
 /// `lines` in the result has the cycles per frame of each line of the animation and of the functions it calls.
-export function profile({ image, leds, durationMs, places }) {
+export function profile({ image, leds, places }) {
   const listener = new Profile();
   const chip = new Chip(image, leds, listener);
-  const total = { frames: 0, ticks: 0, slept: 0, cycles: 0, softFloat: 0, firmware: 0, unknown: 0 };
+  const total = { frames: 0, ticks: 0, slept: 0, cycles: 0, softFloat: 0, firmware: 0 };
   const lines = new Map();
   let slowest = { busyCycles: 0, atMs: 0 };
 
@@ -125,7 +126,7 @@ export function profile({ image, leds, durationMs, places }) {
     total.cycles += cycles;
     if (isSoftFloat) total.softFloat += cycles;
     if (line === null) return void (total.firmware += cycles);
-    if (line === 0) return void (total.unknown += cycles);
+    if (line === 0) return; // The compiler does not know the line.
     const entry = lines.get(line) ?? { cycles: 0, functions: {} };
     lines.set(line, entry);
     entry.cycles += cycles;
@@ -135,7 +136,7 @@ export function profile({ image, leds, durationMs, places }) {
 
   const start = performance.now();
   for (let i = 0; i < MOMENTS && (!i || performance.now() - start < LONGEST_MS); i++) {
-    chip.start(Math.floor(i * GOLDEN % 1 * durationMs));
+    chip.start(Math.floor(i * GOLDEN % 1 * WINDOW_MS));
     chip.runToFrame(); // From here on it draws one frame while it sends the one before.
     listener.clear();
     const { now, slept, uptimeMs } = chip;
@@ -144,7 +145,7 @@ export function profile({ image, leds, durationMs, places }) {
     total.ticks += chip.now - now;
     total.slept += chip.slept - slept;
     const busyCycles = (chip.now - now - (chip.slept - slept)) / CYCLE_TICKS;
-    if (busyCycles > slowest.busyCycles) slowest = { busyCycles, atMs: uptimeMs % durationMs };
+    if (busyCycles > slowest.busyCycles) slowest = { busyCycles, atMs: uptimeMs };
     listener.sum(placeAt, add);
   }
 
@@ -157,7 +158,6 @@ export function profile({ image, leds, durationMs, places }) {
     cycles: perFrame(total.cycles),
     softFloat: perFrame(total.softFloat),
     firmware: perFrame(total.firmware),
-    unknown: perFrame(total.unknown),
     lines: [...lines].sort(([a], [b]) => a - b).map(([line, { cycles, functions }]) => ({
       line,
       cycles: perFrame(cycles),
