@@ -1,3 +1,9 @@
+//! Sparks that run along the outline of a snowflake, with rings of light behind them.
+//!
+//! Shows how to
+//! - send many things with a tail along a wire,
+//! - save time on the chip by skipping what nobody can see.
+
 use core::f32::consts::TAU;
 
 use flickerbug::*;
@@ -5,27 +11,35 @@ use flickerbug::*;
 const LOOP_MS: u32 = 8000;
 const BRIGHT: Color = hex(0x40b0ff);
 const DEEP: Color = hex(0x100840);
+/// How many rings of light are visible at the same time.
 const RINGS: f32 = 2.0;
 const SPARKS: f32 = 6.0;
 const SPARK_COLOR: Color = WHITE;
+/// Higher values make shorter tails.
 const SPARK_SHARPNESS: f32 = 12.0;
 
 fn main() {
     let mut leds = strips!(55, 64, [Strip { leds: 384, path: SNOWFLAKE }]);
     let count = leds.len() as f32;
     loop {
+        // Goes from 0 to 1 and starts again. Everything below depends only on this, so it always takes LOOP_MS,
+        // however many frames the chip manages in that time.
         let progress = (millis() % LOOP_MS) as f32 / LOOP_MS as f32;
 
         for i in 0..leds.len() {
-            // Layer: ice, rings of light that move outwards
+            // Layer: ice. A cosine of the distance from the centre makes rings, and time moves them outwards.
+            // Three whole rings per loop, so the end fits to the start.
             let [x, y] = leds.position(i);
             let distance = hypot(x - 27.0, y - 31.5) / 27.5;
             let wave = 0.5 + 0.5 * cos((distance * RINGS - progress * 3.0 - 0.25) * TAU);
+            // The square makes the bright rings narrower.
             leds[i] = mix(DEEP, BRIGHT, wave * wave);
 
-            // Layer: sparks with a tail, along the outline
+            // Layer: sparks along the outline. This is how far the LED is behind the closest spark, from 0 to 1.
+            // `fract` drops the whole number, and that is what makes many sparks out of one.
             let behind = fract(progress - i as f32 * SPARKS / count);
-            // The rest of the tail is too dark to see, and `pow` is slow.
+            // `pow` turns the straight way from 1 to 0 into a bright head with a tail that fades out.
+            // It is slow, so skip the part of the tail that is too dark to see.
             if behind < 0.4 {
                 leds[i] += SPARK_COLOR * pow(1.0 - behind, SPARK_SHARPNESS);
             }

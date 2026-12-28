@@ -1,3 +1,11 @@
+//! `rainbow-chaos` for a projector: 16:9, 28 times the LEDs and no regard for the chip.
+//!
+//! Shows how to
+//! - look at a world through a camera that turns, zooms, wobbles and mirrors,
+//! - tell a story over 30 seconds with timelines,
+//! - blend from one scene into the next,
+//! - fill an endless world with tiles.
+
 use core::f32::consts::TAU;
 
 use flickerbug::*;
@@ -14,13 +22,15 @@ const WHITE_FUR: Color = hex(0xf0f0ff);
 const GOLD_FUR: Color = hex(0xff9800);
 const GRAY_FUR: Color = rgb(0.52, 0.52, 0.58);
 
-/// rainbow-chaos for a projector: 16:9, 28 times the LEDs and no regard for the chip.
 fn main() {
     let mut leds = panel!(WIDTH, HEIGHT);
     loop {
-        // Everything makes whole turns per loop, so its end meets its start.
+        // Goes from 0 to 1 and starts again. All speeds are whole turns per loop, so there is no visible jump.
         let ms = millis() % LOOP_MS;
         let progress = ms as f32 / LOOP_MS as f32;
+
+        // How wild it gets. `keyed` is a timeline: a list of times and values with smooth ways in between.
+        // The show calms down and builds up again, because nobody notices chaos that never stops.
         let chaos = keyed(
             ms,
             &[
@@ -32,7 +42,10 @@ fn main() {
             ],
         );
 
-        // The world, seen through a camera. What is in front comes first and hides the rest.
+        // The world, seen through a camera. `rainbow-chaos` draws each thing LED by LED, but that does not work with a
+        // camera that turns and zooms. So this goes the other way: for each LED, find the place in the world that it
+        // shows, and then ask what is there.
+        // What is in front comes first. If there is something, nobody has to compute what it hides.
         let camera = Camera::at(ms, progress);
         for i in 0..leds.len() {
             let [x, y] = leds.position(i);
@@ -45,7 +58,7 @@ fn main() {
             });
         }
 
-        // In front of the camera, from back to front
+        // In front of the camera, so it does not turn with the world. From back to front, like painting.
         confetti(&mut leds, progress);
         slogans(&mut leds, progress);
         winke_winke(&mut leds, progress);
@@ -69,6 +82,7 @@ struct Camera {
 
 impl Camera {
     fn at(ms: u32, progress: f32) -> Self {
+        // Rolls back and forth a little, then makes a whole turn, and later two back.
         let turns = keyed(
             ms,
             &[
@@ -115,6 +129,8 @@ impl Camera {
         Camera {
             is_mirrored: (12500..16000).contains(&ms) || (25500..28000).contains(&ms),
             wobble,
+            // Computed once per frame, not 230,400 times. Dividing by the zoom here saves doing it for each LED:
+            // to show things twice as large, move through the world half as fast.
             roll_cos: cos(turns * TAU) / zoom,
             roll_sin: sin(turns * TAU) / zoom,
             progress,
@@ -125,9 +141,11 @@ impl Camera {
     fn look(&self, x: f32, y: f32) -> (f32, f32) {
         let (mut x, mut y) = (x - CENTER_X, y - CENTER_Y);
         if self.is_mirrored {
+            // Without its sign each side shows the same, and that is a mirror.
             x = abs(x) - CENTER_X / 2.0;
             y = abs(y) - CENTER_Y / 2.0;
         }
+        // Moves each row a bit to the side and each column up or down, like a reflection in water.
         let wobbled_x = x + self.wobble * sin(y * 0.03 + self.progress * 24.0 * TAU);
         let wobbled_y = y + self.wobble * sin(x * 0.02 - self.progress * 18.0 * TAU);
         (
@@ -143,6 +161,7 @@ impl Camera {
 fn backdrop(x: f32, y: f32, progress: f32, chaos: f32) -> Color {
     let clock = progress * 10.0;
     let melted = smoothstep(0.7, 1.0, fract(clock));
+    // Noise decides where the next scene shows up first. The limit rises, so its islands grow until they cover all.
     let is_next = noise(x * 0.03, y * 0.03, floor(clock)) < melted;
     let scene = (clock as u32 + is_next as u32) % 5;
 
@@ -163,10 +182,13 @@ fn backdrop(x: f32, y: f32, progress: f32, chaos: f32) -> Color {
 }
 
 fn tunnel(radius: f32, angle: f32, progress: f32) -> Color {
+    // The trick behind every tunnel: 1 / distance. Close to the middle it changes quickly, like something far away.
     let depth = 160.0 / (radius + 12.0);
     let rings = sin((depth * 1.5 + progress * 36.0) * TAU);
     let spokes = sin((angle * 8.0 + depth * 0.5 - progress * 9.0) * TAU);
+    // The product of two waves is positive and negative in turn, like a chessboard.
     let checker = smoothstep(-0.25, 0.25, rings * spokes);
+    // Black in the middle, because there is no end in sight. It also hides the flicker of the tiny squares there.
     let daylight = min(1.0, radius / 110.0);
     hsv(depth * 0.35 + angle + progress * 8.0, 1.0, (0.12 + 0.88 * checker) * daylight)
 }
@@ -174,6 +196,7 @@ fn tunnel(radius: f32, angle: f32, progress: f32) -> Color {
 /// Noise that bends waves of colour.
 fn plasma(x: f32, y: f32, progress: f32, chaos: f32) -> Color {
     let cloud = noise(x * 0.014 + 9.0 * zigzag(progress), y * 0.018, 9.0 * zigzag(progress + 0.25));
+    // The wilder the show, the more the clouds bend the waves.
     let bend = cloud * (0.8 + 1.8 * chaos);
     let slanted = sin((x * 0.006 + bend - progress * 12.0) * TAU);
     let crossing = sin((y * 0.009 - x * 0.003 + bend + progress * 9.0) * TAU);
@@ -183,6 +206,7 @@ fn plasma(x: f32, y: f32, progress: f32, chaos: f32) -> Color {
 
 /// Folds the circle into 16 mirrored slices of the same waves.
 fn kaleidoscope(radius: f32, angle: f32, progress: f32) -> Color {
+    // `abs(... - 0.5)` goes forth and back, so each slice is the mirror image of the one next to it.
     let folded = abs(fract(angle * 8.0 + progress * 6.0) - 0.5) / 8.0 * TAU;
     let (x, y) = (radius * cos(folded), radius * sin(folded));
     let shard = sin(x * 0.06 - progress * 20.0 * TAU)
@@ -196,6 +220,7 @@ fn kaleidoscope(radius: f32, angle: f32, progress: f32) -> Color {
 fn wallpaper(x: f32, y: f32, progress: f32) -> Color {
     let zoom = 0.38 + 0.2 * sin(progress * 7.0 * TAU);
     let (x, y) = rotate(x * zoom, y * zoom, progress * 4.0);
+    // One picture fills the whole wall: subtract the number of the tile and only the place inside of it is left.
     let (column, row) = (floor(x / 36.0), floor(y / 28.0));
     let wire = bitmap_at(KNOT, x - column * 36.0, y - row * 28.0);
     let hue = random(column, row, 30.0) + progress * 10.0;
@@ -204,6 +229,7 @@ fn wallpaper(x: f32, y: f32, progress: f32) -> Color {
 
 /// Twisted rays.
 fn sunburst(radius: f32, angle: f32, progress: f32) -> Color {
+    // Without it the rays would be straight.
     let twist = 0.8 * sin(radius * 0.018 - progress * 16.0 * TAU);
     let ray = angle * 14.0 + twist + progress * 20.0;
     let ripple = 0.65 + 0.35 * sin(radius * 0.07 - progress * 40.0 * TAU);
@@ -213,6 +239,7 @@ fn sunburst(radius: f32, angle: f32, progress: f32) -> Color {
 
 /// Spinning stars of rainbow arms, each circles in its own cell of a grid.
 fn vortex(x: f32, y: f32, progress: f32, behind: Color) -> Color {
+    // Instead of going through all vortices, find the one whose cell this place is in. That works for an endless world.
     let (width, height) = (213.0, 180.0);
     let (column, row) = (floor(x / width), floor(y / height));
     let phase = random(column, row, 31.0);
@@ -235,6 +262,7 @@ fn shock_wave(x: f32, y: f32, clock: f32, count: f32, seed: f32) -> Color {
     let (wave, age) = (floor(clock) % count, fract(clock));
     let center_x = WIDTH as f32 * random(wave, seed, 8.0);
     let center_y = HEIGHT as f32 * random(wave, seed + 1.0, 8.0);
+    // A bell curve around the ring: bright on it and soft to both sides.
     let from_ring = (hypot(x - center_x, y - center_y) - age * 420.0) / 14.0;
     hsv(age * 2.0 + wave * 0.3, 0.7, exp(-from_ring * from_ring) * (1.0 - age) * 1.4)
 }
@@ -250,6 +278,7 @@ fn big_knot(x: f32, y: f32, progress: f32) -> Option<Color> {
     if bitmap_at(KNOT, x, y) > 0.0 {
         Some(hsv(x * 0.03 - progress * 20.0, 0.35, 1.0))
     } else if bitmap_at(KNOT, x - 0.8, y - 0.8) > 0.0 {
+        // The same picture again in black, a bit to the lower right. That lifts it off the background.
         Some(BLACK)
     } else {
         None
@@ -267,7 +296,8 @@ struct Herd {
     light: f32,
 }
 
-/// The closest one first.
+/// The closest one first. Small ones are darker, as if they were further away.
+/// All sizes use the same code, only these numbers differ.
 const HERDS: [Herd; 4] = [
     Herd { size: 8.0, lane_height: 360.0, tiles_per_loop: 12.0, gap: 4.0, light: 1.0 },
     Herd { size: 4.0, lane_height: 180.0, tiles_per_loop: 12.0, gap: 2.0, light: 1.0 },
@@ -279,6 +309,7 @@ fn critter(x: f32, y: f32, progress: f32) -> Option<Color> {
     HERDS.iter().find_map(|herd| {
         // Each lane is a row of tiles, and the same 12 critters come again and again.
         let lane = floor(y / herd.lane_height);
+        // Counting from the other end turns the pictures around as well, so they never run backwards.
         let ahead = if lane % 2.0 == 0.0 { x } else { WIDTH as f32 - x };
         let along = ahead / herd.size + 37.0 * lane - progress * herd.tiles_per_loop * TILE;
         let tile = floor(along / TILE);
@@ -287,7 +318,8 @@ fn critter(x: f32, y: f32, progress: f32) -> Option<Color> {
             return None;
         }
 
-        // The place in its picture
+        // The place in its picture. `floor` makes sharp, large pixels out of it.
+        // `stride * (1 - stride)` is a parabola, the way everything flies that jumps.
         let stride = fract(progress * 45.0 + random(who, lane, herd.size));
         let hop = floor(32.0 * stride * (1.0 - stride));
         let x = floor(along - tile * TILE) - 56.0;
@@ -356,6 +388,8 @@ fn winkekatze(x: f32, y: f32, is_paw_up: bool, fur: Color, progress: f32) -> Opt
 fn confetti(leds: &mut Leds, progress: f32) {
     for column in 0..WIDTH / 16 {
         let falls = 3.0 + floor(random(column as f32, 1.0, 40.0) * 5.0);
+        // Each column falls at its own speed. Whole numbers of falls per loop, and what leaves at the bottom comes back
+        // at the top.
         for row in 0..HEIGHT / 20 {
             let luck = |seed: f32| random(column as f32, row as f32, seed);
             if luck(41.0) > 0.12 {
@@ -364,6 +398,7 @@ fn confetti(leds: &mut Leds, progress: f32) {
             let sway = 4.0 * sin((progress * 30.0 + luck(42.0)) * TAU);
             let left = column * 16 + 5 + floor(sway) as i32;
             let middle = (row * 20 + 10 + (progress * falls * HEIGHT as f32) as i32) % HEIGHT;
+            // Paper that tumbles shows its flat side and then its edge, so its height and light change.
             let flip = abs(sin((progress * 45.0 + luck(43.0)) * TAU));
             let half = (0.6 + 3.0 * flip) as i32;
             let color = hsv(luck(44.0), 0.85, 0.5 + 0.5 * flip);
@@ -438,9 +473,11 @@ fn slam(leds: &mut Leds, ms: u32, progress: f32) {
     let shake = random(floor(progress * 900.0), 1.0, 50.0) * 4.0 - 2.0;
     for i in 0..leds.len() {
         let [x, y] = leds.position(i);
+        // Bends the whole line like a flag.
         let bend = 12.0 * sin((x * 0.003 + progress * 30.0) * TAU);
 
-        // The place in the text, from its middle
+        // The place in the text, from its middle. Dividing by the size scales it. It starts 30 times as large, so it
+        // seems to fall onto the screen from the viewer.
         let (x, y) = ((x - CENTER_X + shake) / size, (y - CENTER_Y + bend) / size);
         if abs(x) > half_width + 3.0 || abs(y) > 6.5 {
             continue;
@@ -461,6 +498,7 @@ fn sparkles(leds: &mut Leds, progress: f32, chaos: f32) {
         for column in 0..WIDTH / 40 {
             let luck = |seed: f32| random(column as f32, row as f32, seed);
             let flash = progress * 90.0 + luck(10.0);
+            // Each flash is a new number, and with it `random` returns another place and another colour.
             let burst = floor(flash) % 90.0;
             if luck(burst) > 0.35 * chaos {
                 continue;
@@ -501,11 +539,12 @@ fn tv_glitch(leds: &mut Leds, progress: f32, chaos: f32) {
         }
         let is_negative = torn == 0.0 && random(block, jump, 24.0) < 0.3;
 
-        // Drawn as pairs of lines, because single ones are too fine for this many.
+        // In pairs of lines, because single ones would be too fine to see at this size.
         let pair = (y / 2) as f32;
         let jitter = (random(pair, tick, 2.0) - 0.5) * 36.0 * torn;
         let jumped = if has_jumped { (random(block, jump, 23.0) - 0.5) * 200.0 } else { 0.0 };
         let shift = (torn * torn * torn * 150.0 + jitter + jumped) as i32;
+        // A copy, because the line gets overwritten while it is read.
         let line: [Color; WIDTH as usize] = core::array::from_fn(|x| leds.get((x as i32 + shift).rem_euclid(WIDTH), y));
         let line_light = if y / 2 % 2 == 0 { 1.0 } else { 0.35 };
         for x in 0..WIDTH {
@@ -568,7 +607,8 @@ fn ribbon(leds: &mut Leds, text: &str, left: i32, top: i32, style: impl Fn(f32) 
     }
 }
 
-// Pictures
+// Pictures. Each character is a colour, the functions above say which one:
+// m mane, h horn, w white, p pink, r red, o crust, g gray or gold, f fur, # black outline, . nothing
 
 const UNICORN_GATHERED: &[&str] = &[
     "................................#.",

@@ -1,3 +1,9 @@
+//! A galaxy with a comet on a strip that is laid as a spiral.
+//!
+//! Shows how to
+//! - make patterns that turn around a centre,
+//! - send something along a wire of any shape.
+
 use core::f32::consts::TAU;
 
 use flickerbug::*;
@@ -6,6 +12,7 @@ const LOOP_MS: u32 = 6000;
 const ARMS: f32 = 3.0;
 const BRIGHTNESS: f32 = 0.6;
 const HUE: f32 = 0.55;
+/// How much the arms bend, in turns from the centre to the edge.
 const TWIST: f32 = 1.2;
 const COMET_COLOR: Color = hex(0xffe0a0);
 const COMET_TAIL: f32 = 50.0;
@@ -14,19 +21,26 @@ fn main() {
     let mut leds = strips!(41, 41, [Strip { leds: 346, path: SPIRAL }]);
     let count = leds.len() as f32;
     loop {
+        // Goes from 0 to 1 and starts again. Everything below depends only on this, so it always takes LOOP_MS,
+        // however many frames the chip manages in that time.
         let progress = (millis() % LOOP_MS) as f32 / LOOP_MS as f32;
         // It leaves the wire completely before the loop starts again.
         let comet = progress * (count + COMET_TAIL);
 
         for i in 0..leds.len() {
-            // Layer: galaxy, arms by the direction from the centre
+            // Layer: galaxy. It uses the direction and the distance from the centre instead of x and y.
+            // Dividing by TAU turns the angle into turns, so one round is 1.
             let [x, y] = leds.position(i);
             let direction = atan2(y - 20.0, x - 20.0) / TAU;
             let distance = hypot(x - 20.0, y - 20.0) / 20.0;
+            // A cosine around the centre makes ARMS bright and dark parts. Adding the distance bends them, and
+            // subtracting time turns them. Two whole steps per loop bring them back to where they started.
             let arm = 0.5 + 0.5 * cos((direction * ARMS + distance * TWIST - progress * 2.0) * TAU);
+            // The square makes the arms narrower and the gaps darker.
             leds[i] = hsv(HUE + distance * 0.4, 1.0, BRIGHTNESS * arm * arm);
 
-            // Layer: comet, along the wire from the centre to the end
+            // Layer: comet. It uses the number of the LED, so it follows the wire from the centre to its end.
+            // `+=` adds its light to the galaxy, `=` would cut it out.
             let behind = comet - i as f32;
             if behind >= 0.0 && behind < COMET_TAIL {
                 let glow = 1.0 - behind / COMET_TAIL;

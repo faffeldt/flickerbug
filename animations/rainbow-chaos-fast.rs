@@ -1,3 +1,11 @@
+//! `rainbow-chaos` for the chip: a smaller window into the same chaos, fast enough for 30 fps on an ESP32-C3.
+//!
+//! Shows how to
+//! - replace slow functions like `sin`, `atan2` and `noise` with something that looks almost the same,
+//! - compute things once per frame or once per row instead of once per LED.
+//!
+//! The Profile tab shows how much of the time each line takes. Start with that before making anything faster.
+
 use flickerbug::*;
 
 const LOOP_MS: u32 = 14000;
@@ -11,14 +19,13 @@ const GOLD_FUR: Color = hex(0xff9800);
 const GRAY_FUR: Color = rgb(0.52, 0.52, 0.58);
 const VORTEX_SIZE: f32 = 16.0;
 
-/// rainbow-chaos for the chip: a smaller window into the same chaos, and a backdrop without slow functions.
 fn main() {
     let mut leds = panel!(WIDTH, HEIGHT);
     loop {
-        // Everything moves in whole rounds per loop, so its end meets its start.
+        // Goes from 0 to 1 and starts again. All speeds are whole rounds per loop, so there is no visible jump.
         let progress = (millis() % LOOP_MS) as f32 / LOOP_MS as f32;
 
-        // From back to front
+        // From back to front, like painting: each step covers what was there before.
         backdrop(&mut leds, progress);
         knot(&mut leds, progress);
         far_unicorn(&mut leds, progress);
@@ -46,7 +53,9 @@ fn backdrop(leds: &mut Leds, progress: f32) {
     let drift = progress * 3.0;
     let slanted_drift = progress * 4.0;
 
-    // Each step that is the same for all LEDs of a row happens only once per row.
+    // This chip has no hardware for decimal numbers: `+` takes 80 cycles, `/` even 130. With 1080 LEDs and 30 fps there
+    // are fewer than 5000 cycles for each LED, so every step counts. What is the same for a whole frame is computed
+    // above, what is the same for a whole row here, and only the rest for each LED.
     for row in 0..HEIGHT {
         let y = row as f32;
         let from_y = y - vortex_y;
@@ -63,7 +72,8 @@ fn backdrop(leds: &mut Leds, progress: f32) {
                 hsv(bend + slanted * 0.22 + drift, 1.0, 0.45 * (slanted + crossing))
             });
 
-            // Compares squares, because roots are slow.
+            // The distance would need a root, which is slow. If the square of the distance is close to the square of
+            // the radius, the distance is close to the radius as well.
             let from_ring = abs(from_x * from_x + row_squared - shock_squared) * shock_sharpness;
             if from_ring < 1.0 {
                 color += shock_color * (1.0 - from_ring);
@@ -83,11 +93,13 @@ fn backdrop(leds: &mut Leds, progress: f32) {
 
 /// Rainbow arms around a middle that is this far away, `None` between them.
 fn vortex(from_x: f32, from_y: f32, progress: f32) -> Option<Color> {
-    // Like a distance and an angle, but along a diamond instead of a circle, which is much faster.
+    // Real distances and angles need `hypot` and `atan2`, thousands of cycles for each LED. These go around a diamond
+    // instead of a circle. The arms get corners, but nobody notices while they spin.
     let distance = abs(from_x) + abs(from_y) + 0.01;
     if distance > VORTEX_SIZE {
         return None;
     }
+    // Only what is inside gets here, so the slower part runs for few LEDs.
     let quarter = 0.25 * from_y / distance;
     let angle = if from_x < 0.0 { 0.5 - quarter } else { quarter };
     let is_arm = fract(angle * 3.0 + distance * 0.075 - progress * 14.0) < 0.55;
@@ -115,7 +127,7 @@ fn near_unicorn(leds: &mut Leds, progress: f32) {
     unicorn(leds, left, top, stride, false, rgb(0.95, 0.95, 1.0), 1.0, progress);
 }
 
-/// `stride` goes from 0 to 1 with each leap.
+/// `stride` goes from 0 to 1 with each leap. Two pictures are enough to make it gallop: legs together, legs apart.
 fn unicorn(
     leds: &mut Leds,
     left: i32,
@@ -138,12 +150,14 @@ fn unicorn(
 
 fn nyan_cat(leds: &mut Leds, progress: f32) {
     const RAINBOW_HUES: [f32; 6] = [0.0, 0.09, 0.18, 0.27, 0.6, 0.73];
+    // Moves in visible steps instead of smoothly, like the original.
     let step = (progress * 84.0) as i32;
     let left = lap(progress * 6.0) - 39;
     let top = (6.0 * sway(progress * 5.0)) as i32 + step % 2;
 
     for (stripe, hue) in (0..).zip(RAINBOW_HUES) {
         let color = hsv(hue, 1.0, 1.0);
+        // Compute the colour once and not again for each LED of the stripe.
         for x in -48..12 {
             let ripple = ((x + 48) / 6 + step) % 2;
             for y in (stripe * 5 + 1) / 2..(stripe * 5 + 6) / 2 {
@@ -188,6 +202,7 @@ fn winke_winke(leds: &mut Leds, progress: f32) {
 /// A lucky cat that waves and hops.
 fn winkekatze(leds: &mut Leds, progress: f32) {
     let left = WIDTH - (fract(progress * 3.0) * 80.0) as i32;
+    // Hops at the start of each beat and rests in between: a parabola, cut off where it goes below 0.
     let beat = fract(progress * 21.0) - 0.5;
     let top = 4 - (4.0 * max(0.0, 1.0 - 9.0 * beat * beat)) as i32;
     let is_paw_up = fract(progress * 28.0) < 0.5;
@@ -205,6 +220,7 @@ fn winkekatze(leds: &mut Leds, progress: f32) {
 /// A small cross that flashes somewhere else each time.
 fn sparkle(leds: &mut Leds, progress: f32) {
     let flash = progress * 84.0;
+    // Each flash is a new number, and with it `random` returns another place and another colour.
     let burst = floor(flash);
     let x = 2 + (random(burst, 1.0, 11.0) * (WIDTH - 5) as f32) as i32;
     let y = 2 + (random(burst, 2.0, 12.0) * (HEIGHT - 5) as f32) as i32;
@@ -221,6 +237,7 @@ fn sparkle(leds: &mut Leds, progress: f32) {
 /// and leaves static.
 fn tv_glitch(leds: &mut Leds, progress: f32) {
     let second = progress * 14.0;
+    // Each second has its own luck. The tear needs only a part of the second, the rest is a pause.
     let slip = fract(second) * 1.4;
     if slip > 1.0 || random(floor(second), 1.0, 136.0) > 0.4 {
         return;
@@ -228,11 +245,13 @@ fn tv_glitch(leds: &mut Leds, progress: f32) {
     let tear = slip * (HEIGHT as f32 + 16.0) - 8.0;
     let tick = floor(progress * 420.0);
     for y in 0..HEIGHT {
+        // How strong it is in this line: 1 at the tear, 0 from 8 lines on.
         let torn = 1.0 - abs(y as f32 - tear) / 8.0;
         if torn <= 0.0 {
             continue;
         }
         let shift = (torn * torn * 16.0 + random(y as f32, tick, 2.0) * 4.0 - 2.0) as i32;
+        // A copy, because the line gets overwritten while it is read.
         let line: [Color; WIDTH as usize] = core::array::from_fn(|x| leds.get((x as i32 + shift).rem_euclid(WIDTH), y));
         for x in 0..WIDTH {
             let grain = random(x as f32, y as f32, tick);
@@ -254,7 +273,8 @@ fn sway(phase: f32) -> f32 {
     smoothstep(0.0, 1.0, zigzag(phase))
 }
 
-/// Goes from 0 to 1 and back while `phase` goes up by 1. Two parabolas would make a sine, one is enough here.
+/// Goes from 0 to 1 and back while `phase` goes up by 1. A cheap replacement for a sine, which takes 1600 cycles:
+/// this parabola has a sharp dent where it starts again, but that does not matter for a backdrop.
 fn wave(phase: f32) -> f32 {
     let along = fract(phase);
     4.0 * along * (1.0 - along)
@@ -278,7 +298,7 @@ fn draw(leds: &mut Leds, rows: &[&str], left: i32, top: i32, is_mirrored: bool, 
     }
 }
 
-/// Writes a text of which each letter has its own height and colour, and darkens what is behind it.
+/// Writes a text of which each letter has its own height and colour, and darkens what is behind it to make it readable.
 /// `style` gets the number of the letter.
 fn ribbon(leds: &mut Leds, text: &str, left: i32, top: i32, style: impl Fn(f32) -> (i32, Color)) {
     for y in top..top + 11 {
@@ -294,7 +314,8 @@ fn ribbon(leds: &mut Leds, text: &str, left: i32, top: i32, style: impl Fn(f32) 
     }
 }
 
-// Pictures
+// Pictures. Each character is a colour, the functions above say which one:
+// m mane, h horn, w white, p pink, r red, o crust, g gray or gold, f fur, # black outline, . nothing
 
 const UNICORN_GATHERED: &[&str] = &[
     "................................#.",
