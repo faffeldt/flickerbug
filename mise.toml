@@ -4,9 +4,12 @@ rust = { version = "latest", components = "rust-analyzer,rust-src", targets = "r
 
 [tasks.dev]
 description = "Run the editor, optionally with another animations directory and port"
+depends = ["vendor"]
 run = "cargo run --release --"
 
 [tasks.vendor]
-description = "Bundle CodeMirror for the editor, after a change of its versions"
+description = "Bundle CodeMirror for the editor, only if its versions changed"
 dir = "vendor/codemirror"
+sources = ["entry.js", "package.json", "package-lock.json"]
+outputs = ["codemirror.js"]
 run = "npm ci --ignore-scripts && npm run bundle"
