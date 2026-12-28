@@ -1,656 +1,482 @@
 use flickerbug::*;
 
 const LOOP_MS: u32 = 14000;
-const CHAOS: f32 = 0.5;
-const PLASMA_BRIGHTNESS: f32 = 0.9;
-const VORTEX_BRIGHTNESS: f32 = 0.9;
-const VORTEX_SIZE: f32 = 16.0;
-const SHOCK_BRIGHTNESS: f32 = 1.4;
-const SHOCK_COLOR: Color = hex(0xffc0e0);
-const UNICORNS: f32 = 4.0;
-const HERD: f32 = 2.0;
-const GALLOPS: f32 = 28.0;
-const NYANS: f32 = 6.0;
-const CATS: f32 = 3.0;
-const WAVES: f32 = 28.0;
+const WIDTH: i32 = 40;
+const HEIGHT: i32 = 27;
+/// How far things move before they come again, so there is room between them.
+const LAP: f32 = 128.0;
+const TEXT_COLOR: Color = hex(0x60ffb0);
 const WHITE_FUR: Color = hex(0xf0f0ff);
 const GOLD_FUR: Color = hex(0xff9800);
-const TEXT_SPEED: f32 = 1.0;
-const TEXT_COLOR: Color = hex(0x60ffb0);
+const GRAY_FUR: Color = rgb(0.52, 0.52, 0.58);
+const VORTEX_SIZE: f32 = 16.0;
 
+/// rainbow-chaos for the chip: a smaller window into the same chaos, and a backdrop without slow functions.
 fn main() {
-    let mut leds = panel!(40, 27);
-    let width = leds.width as f32;
-    let height = leds.height as f32;
+    let mut leds = panel!(WIDTH, HEIGHT);
     loop {
-        let ms = millis() % LOOP_MS;
-        let progress = ms as f32 / LOOP_MS as f32;
+        // Everything moves in whole rounds per loop, so its end meets its start.
+        let progress = (millis() % LOOP_MS) as f32 / LOOP_MS as f32;
 
-        for row in 0..leds.height {
-            for column in 0..leds.width {
-                let x = column as f32;
-                let y = row as f32;
-                let color = {
-                    // This is rainbow-chaos, written for the chip. The data line alone needs 30 us per LED, so the
-                    // original could never get past 4 fps. This is a window of 1080 LEDs into the same chaos, and the
-                    // time to send them is all there is to draw.
-                    // It goes from front to back and draws only what is seen. Of each kind of animal at most one is in
-                    // the window, so where it is only depends on the time, and the compiler moves that out of the loop
-                    // over the LEDs.
-                    // It cannot do that with `floor` and `fract`, which contain branches, but with `% 1.0`, which cuts
-                    // off the same.
-                    // `sin` is slow too, so waves are parabolas.
-
-                    // Layer: tv glitch. Now and then a tear rolls down, drags the lines around it sideways and leaves
-                    // static.
-                    let second = progress * 14.0;
-                    let slip = second % 1.0 * 1.4;
-                    let is_slipping = slip < 1.0 && random(second - second % 1.0, 1.0, 136.0) < CHAOS * 0.8;
-                    let tear = slip * (height + 16.0) - 8.0;
-                    let is_torn = is_slipping && y > tear - 8.0 && y < tear + 8.0;
-                    let torn = if is_torn { 1.0 - abs(y - tear) * 0.125 } else { 0.0 };
-                    let tick = progress * 420.0 - progress * 420.0 % 1.0;
-                    let grain = if is_torn { random(x, y, tick) } else { 1.0 };
-                    let is_snow = is_torn && (grain < torn * 0.4 || fract(y * 0.5) > 0.0);
-                    let column = if is_torn && !is_snow {
-                        x + floor(torn * torn * 16.0 + random(y, tick, 2.0) * 4.0 - 2.0)
-                    } else {
-                        x
-                    };
-
-                    // Layer: sparkle, a small strobing cross in front of everything
-                    let flash = progress * 84.0;
-                    let burst = flash - flash % 1.0;
-                    let sparkle_x = 2.0 + random(burst, 1.0, 11.0) * (width - 5.0);
-                    let sparkle_y = 2.0 + random(burst, 2.0, 12.0) * (height - 5.0);
-                    let sparkle_left = sparkle_x - sparkle_x % 1.0;
-                    let sparkle_top = sparkle_y - sparkle_y % 1.0;
-                    let sparkle_size = 3.0 - 3.0 * (flash % 1.0);
-                    let is_sparkle = !is_snow && y >= sparkle_top - 2.0 && y < sparkle_top + 3.0 && {
-                        let from_sparkle_x = abs(column - sparkle_left);
-                        let from_sparkle_y = abs(y - sparkle_top);
-                        (from_sparkle_x == 0.0 || from_sparkle_y == 0.0)
-                            && from_sparkle_x + from_sparkle_y < sparkle_size
-                    };
-                    let is_front = is_snow || is_sparkle;
-
-                    // Layer: winkekatze, lucky cats that wave and hop
-                    let cat_way = progress * (CATS - CATS % 1.0);
-                    let cat = cat_way - cat_way % 1.0;
-                    let cat_moved = cat_way % 1.0 * 80.0;
-                    let cat_left = width - (cat_moved - cat_moved % 1.0);
-                    let cat_beat = progress * 21.0 % 1.0 - 0.5;
-                    let cat_leap = if abs(cat_beat) < 0.3333 { 4.0 - 36.0 * cat_beat * cat_beat } else { 0.0 };
-                    let cat_top = 4.0 - (cat_leap - cat_leap % 1.0);
-                    let paw_up = progress * (WAVES - WAVES % 1.0) % 1.0 < 0.5;
-                    let is_cat = !is_front
-                        && column >= cat_left
-                        && column < cat_left + 28.0
-                        && y >= cat_top
-                        && if paw_up {
-                            bitmap_at(KATZE_PAW_UP, column - cat_left, y - cat_top) > 0.5
-                        } else {
-                            bitmap_at(KATZE_PAW_DOWN, column - cat_left, y - cat_top) > 0.5
-                        };
-                    let behind_cat = !is_front && !is_cat;
-
-                    // Layer: winke winke, rainbow letters that fly along the top. Like the slogans they dim what is
-                    // behind them.
-                    let speed = TEXT_SPEED - TEXT_SPEED % 1.0;
-                    let winke_moved = progress * (speed + 1.0) % 1.0 * 296.0;
-                    let winke_left = winke_moved - winke_moved % 1.0 - 66.0;
-                    let in_winke = behind_cat && y < 10.0 && column >= winke_left && column < winke_left + 65.0;
-                    let is_winke = in_winke && {
-                        let turn = fract(floor((column - winke_left) * (1.0 / 6.0)) * 0.18 - progress * 21.0) - 0.5;
-                        bitmap_at(
-                            WINKE_WINKE,
-                            column - winke_left,
-                            y - 1.0 - floor(1.5 + turn * (12.0 - 24.0 * abs(turn))),
-                        ) > 0.5
-                    };
-
-                    // Layer: slogans, a ribbon of hopping letters along the bottom
-                    let slogan_moved = progress * speed % 1.0 * 416.0;
-                    let slogan_shift = slogan_moved - slogan_moved % 1.0 - width;
-                    let in_slogans = behind_cat && y >= height - 10.0 && {
-                        let along = column + slogan_shift;
-                        along >= 0.0 && along < 376.0 && (along < 180.0 || along >= 220.0)
-                    };
-                    let is_slogan = in_slogans && {
-                        let along = column + slogan_shift;
-                        let is_up = fract(floor(along * (1.0 / 6.0)) * 0.15 + progress * 14.0) < 0.5;
-                        let text_y = if is_up { y - (height - 9.0) } else { y - (height - 8.0) };
-                        if along < 180.0 {
-                            bitmap_at(ALL_YOUR_LEDS, along, text_y) > 0.5
-                        } else {
-                            bitmap_at(BE_EXCELLENT, along - 220.0, text_y) > 0.5
-                        }
-                    };
-                    let behind_text = behind_cat && !is_winke && !is_slogan;
-
-                    // Layer: unicorns, galloping to the right
-                    let unicorn_moved = progress * (UNICORNS - UNICORNS % 1.0) % 1.0 * 128.0;
-                    let unicorn_left = unicorn_moved - unicorn_moved % 1.0 - 34.0;
-                    let strides = progress * (GALLOPS - GALLOPS % 1.0);
-                    let stride = (strides + progress * 5.0) % 1.0;
-                    let gathered = stride < 0.5;
-                    let unicorn_leap = 16.0 * stride * (1.0 - stride);
-                    let unicorn_top = 3.0 - (unicorn_leap - unicorn_leap % 1.0);
-                    let is_unicorn = behind_text
-                        && column >= unicorn_left
-                        && column < unicorn_left + 34.0
-                        && y >= unicorn_top
-                        && if gathered {
-                            bitmap_at(UNICORN_GATHERED, column - unicorn_left, y - unicorn_top) > 0.5
-                        } else {
-                            bitmap_at(UNICORN_STRETCHED, column - unicorn_left, y - unicorn_top) > 0.5
-                        };
-                    let behind_unicorn = behind_text && !is_unicorn;
-
-                    // Layer: nyan cats, each pulls a rainbow
-                    let nyan_moved = progress * (NYANS - NYANS % 1.0) % 1.0 * 128.0;
-                    let nyan_left = nyan_moved - nyan_moved % 1.0 - 39.0;
-                    let step = burst;
-                    let climb = abs(2.0 * (progress * 5.0 % 1.0) - 1.0);
-                    let nyan_height = 6.0 * climb * climb * (3.0 - 2.0 * climb);
-                    let nyan_top = nyan_height - nyan_height % 1.0 + step % 2.0;
-                    let tail_up = step % 4.0 < 2.0;
-                    let head_left = nyan_left + 21.0 + if step % 4.0 < 2.0 { 0.0 } else { 1.0 };
-                    let head_top = nyan_top + 5.0 - if (step + 1.0) % 4.0 < 2.0 { 0.0 } else { 1.0 };
-                    let in_nyan = behind_unicorn
-                        && column < nyan_left + 39.0
-                        && column >= nyan_left - 48.0
-                        && y >= nyan_top - 1.0
-                        && y < nyan_top + 20.0;
-                    let is_nyan_head =
-                        in_nyan && column >= head_left && bitmap_at(NYAN_HEAD, column - head_left, y - head_top) > 0.5;
-                    let is_nyan_body = in_nyan
-                        && !is_nyan_head
-                        && column >= nyan_left
-                        && if tail_up {
-                            bitmap_at(NYAN_TAIL_UP, column - nyan_left, y - nyan_top) > 0.5
-                        } else {
-                            bitmap_at(NYAN_TAIL_DOWN, column - nyan_left, y - nyan_top) > 0.5
-                        };
-                    let stripe = if in_nyan && !is_nyan_head && !is_nyan_body && column < nyan_left + 12.0 {
-                        let ripple =
-                            if fract((column - nyan_left + step * 6.0) * (1.0 / 12.0)) < 0.5 { 0.0 } else { 1.0 };
-                        floor((y - nyan_top - 1.0 + ripple) * 0.4)
-                    } else {
-                        -1.0
-                    };
-                    let is_trail = stripe >= 0.0 && stripe < 6.0;
-                    let behind_nyan = behind_unicorn && !is_nyan_head && !is_nyan_body && !is_trail;
-
-                    // Layer: herd, a unicorn that runs to the left, further away
-                    let herd_moved = (progress * (HERD - HERD % 1.0) + 0.4) % 1.0 * 128.0;
-                    let herd_right = width + 33.0 - (herd_moved - herd_moved % 1.0);
-                    let herd_stride = strides % 1.0;
-                    let herd_gathered = herd_stride < 0.5;
-                    let herd_leap = 8.0 * herd_stride * (1.0 - herd_stride);
-                    let herd_top = herd_leap - herd_leap % 1.0 - 1.0;
-                    let is_herd = behind_nyan
-                        && column <= herd_right
-                        && column > herd_right - 34.0
-                        && if herd_gathered {
-                            bitmap_at(UNICORN_GATHERED, herd_right - column, y - herd_top) > 0.5
-                        } else {
-                            bitmap_at(UNICORN_STRETCHED, herd_right - column, y - herd_top) > 0.5
-                        };
-                    let behind_herd = behind_nyan && !is_herd;
-                    let is_mane = is_unicorn && bitmap_at(UNICORN_MANE, column - unicorn_left, y - unicorn_top) > 0.5
-                        || is_herd && bitmap_at(UNICORN_MANE, herd_right - column, y - herd_top) > 0.5;
-
-                    // Layer: knot, the Chaosknoten of the Chaos Computer Club floating behind the animals
-                    let knot_moved = (progress * 2.0 + 0.7) % 1.0 * 128.0;
-                    let knot_left = width - (knot_moved - knot_moved % 1.0);
-                    let knot_height = 4.0 * climb;
-                    let knot_top = knot_height - knot_height % 1.0;
-                    let is_knot = behind_herd
-                        && column >= knot_left
-                        && column < knot_left + 32.0
-                        && bitmap_at(KNOT_WIRE, column - knot_left, y - knot_top) > 0.5;
-
-                    // Layer: stars, single LEDs that twinkle
-                    let luck = if behind_herd && !is_knot { random(column, y, 3.0) } else { 1.0 };
-                    let is_star = luck < 0.015;
-
-                    // The ribbons are dark where nothing else is.
-                    let is_backdrop = behind_herd && !is_knot && !is_star && !in_winke && !in_slogans;
-
-                    // Layer: vortex, spinning rainbow arms. `spin` goes once around like an angle, but along a diamond
-                    // instead of a circle.
-                    let sway = abs(2.0 * (progress * 2.0 % 1.0) - 1.0);
-                    let drop = abs(2.0 * (progress * 3.0 % 1.0) - 1.0);
-                    let vortex_x = width * (0.1 + 0.8 * sway * sway * (3.0 - 2.0 * sway));
-                    let vortex_y = height * (0.2 + 0.6 * drop * drop * (3.0 - 2.0 * drop));
-                    let from_vortex_x = if is_backdrop { column - vortex_x } else { 0.0 };
-                    let from_vortex_y = if is_backdrop { y - vortex_y } else { 0.0 };
-                    let vortex_far = abs(from_vortex_x) + abs(from_vortex_y);
-                    let in_vortex = is_backdrop && vortex_far < VORTEX_SIZE;
-                    let spin = if in_vortex {
-                        let quarter = 0.25 * from_vortex_y / (vortex_far + 0.01);
-                        if from_vortex_x < 0.0 { 0.5 - quarter } else { quarter }
-                    } else {
-                        0.0
-                    };
-                    let is_arm = in_vortex
-                        && fract(spin * 3.0 + vortex_far * (0.05 + 0.4 / VORTEX_SIZE) - progress * 14.0) < 0.55;
-
-                    // Layer: plasma, waves of colour that the vortex bends. Each wave is a row of parabolas.
-                    let is_plasma = is_backdrop && !is_arm;
-                    let bend = if is_plasma { from_vortex_x * from_vortex_y * (0.0008 + 0.0016 * CHAOS) } else { 0.0 };
-                    let slanted = if is_plasma {
-                        let along = fract(column * 0.022 + bend - progress * 4.0);
-                        along * (2.0 * PLASMA_BRIGHTNESS - 2.0 * PLASMA_BRIGHTNESS * along)
-                    } else {
-                        0.0
-                    };
-                    let plasma_light = if is_plasma {
-                        let along = fract(y * 0.05 - bend + progress * 3.0);
-                        slanted + along * (2.0 * PLASMA_BRIGHTNESS - 2.0 * PLASMA_BRIGHTNESS * along)
-                    } else {
-                        0.0
-                    };
-
-                    // Everything in the colours of the rainbow has a hue. This is `hsv` for a saturation of 1.0, but
-                    // with a branch for each of its six parts, as one channel is always full and one always dark.
-                    let has_hue = is_backdrop || is_winke || is_trail || is_knot || is_mane;
-                    let hue = if is_arm {
-                        spin + vortex_far * 0.03 - progress * 7.0
-                    } else if is_backdrop {
-                        bend + slanted * 0.5 + progress * 3.0
-                    } else if is_trail {
-                        if stripe < 4.0 { stripe * 0.09 } else { stripe * 0.13 + 0.08 }
-                    } else {
-                        column * 0.03 - progress * 14.0
-                    };
-                    let light = if is_arm {
-                        VORTEX_BRIGHTNESS
-                    } else if is_backdrop {
-                        plasma_light
-                    } else if is_herd {
-                        0.6
-                    } else {
-                        1.0
-                    };
-                    let rainbow = if has_hue {
-                        let sixth = fract(hue) * 6.0;
-                        if sixth < 2.0 {
-                            if sixth < 1.0 {
-                                rgb(light, light * sixth, 0.0)
-                            } else {
-                                rgb(light * (2.0 - sixth), light, 0.0)
-                            }
-                        } else if sixth < 4.0 {
-                            if sixth < 3.0 {
-                                rgb(0.0, light, light * (sixth - 2.0))
-                            } else {
-                                rgb(0.0, light * (4.0 - sixth), light)
-                            }
-                        } else {
-                            if sixth < 5.0 {
-                                rgb(light * (sixth - 4.0), 0.0, light)
-                            } else {
-                                rgb(light, 0.0, light * (6.0 - sixth))
-                            }
-                        }
-                    } else {
-                        rgb(0.0, 0.0, 0.0)
-                    };
-
-                    // Layer: shock waves that the vortex sends out. Compares squares, because roots are slow.
-                    let shock_age = progress * 12.0 % 1.0;
-                    let shock_radius = 2.0 + shock_age * 40.0;
-                    let shock_reach = if is_backdrop && shock_age < 0.8 {
-                        let squared = from_vortex_x * from_vortex_x + from_vortex_y * from_vortex_y;
-                        if squared > shock_radius * (shock_radius - 5.0)
-                            && squared < shock_radius * (shock_radius + 5.0)
-                        {
-                            1.0 - abs(squared * (0.2 / shock_radius) - 0.2 * shock_radius)
-                        } else {
-                            0.0
-                        }
-                    } else {
-                        0.0
-                    };
-
-                    // The colours of what is in front
-                    if is_snow {
-                        let snow = torn * grain * 0.6;
-                        rgb(snow, snow, snow)
-                    } else if is_sparkle {
-                        hsv(random(burst, 3.0, 13.0), 0.4, 1.0)
-                    } else if is_cat {
-                        let cat_x = column - cat_left;
-                        let cat_y = y - cat_top;
-                        if bitmap_at(KATZE_RED, cat_x, cat_y) > 0.5 {
-                            rgb(0.9, 0.0, 0.05)
-                        } else if bitmap_at(KATZE_GOLD, cat_x, cat_y) > 0.5 {
-                            let turn = fract(progress * 28.0 - (cat_x + cat_y) * 0.06) - 0.5;
-                            let gleam = 0.75 + turn * (2.0 - 4.0 * abs(turn));
-                            rgb(gleam, 0.68 * gleam, 0.0)
-                        } else if bitmap_at(KATZE_BLUSH, cat_x, cat_y) > 0.5 {
-                            rgb(1.0, 0.35, 0.45)
-                        } else if if paw_up {
-                            bitmap_at(KATZE_UP_FUR, cat_x, cat_y) > 0.5
-                        } else {
-                            bitmap_at(KATZE_DOWN_FUR, cat_x, cat_y) > 0.5
-                        } {
-                            if cat % 2.0 == 0.0 { WHITE_FUR } else { GOLD_FUR }
-                        } else {
-                            rgb(0.0, 0.0, 0.0)
-                        }
-                    } else if is_slogan {
-                        TEXT_COLOR
-                    } else if is_winke {
-                        rainbow
-                    } else if is_backdrop {
-                        if shock_reach > 0.0 {
-                            rainbow + SHOCK_COLOR * (shock_reach * SHOCK_BRIGHTNESS * (1.0 - shock_age))
-                        } else {
-                            rainbow
-                        }
-                    } else {
-                        let behind = if (is_unicorn || is_herd) && !is_mane {
-                            let unicorn_x = if is_unicorn { column - unicorn_left } else { herd_right - column };
-                            let unicorn_y = if is_unicorn { y - unicorn_top } else { y - herd_top };
-                            let is_together = if is_unicorn { gathered } else { herd_gathered };
-                            if bitmap_at(UNICORN_HORN, unicorn_x, unicorn_y) > 0.5 {
-                                rgb(1.0, 0.7, 0.0)
-                            } else if if is_together {
-                                bitmap_at(UNICORN_GATHERED_COAT, unicorn_x, unicorn_y) > 0.5
-                            } else {
-                                bitmap_at(UNICORN_STRETCHED_COAT, unicorn_x, unicorn_y) > 0.5
-                            } {
-                                if is_unicorn { rgb(0.95, 0.95, 1.0) } else { rgb(0.5, 0.42, 0.75) }
-                            } else if if is_together {
-                                bitmap_at(UNICORN_GATHERED_PINK, unicorn_x, unicorn_y) > 0.5
-                            } else {
-                                bitmap_at(UNICORN_STRETCHED_PINK, unicorn_x, unicorn_y) > 0.5
-                            } {
-                                rgb(1.0, 0.3, 0.55)
-                            } else {
-                                rgb(0.0, 0.0, 0.0)
-                            }
-                        } else if is_nyan_head {
-                            let head_x = column - head_left;
-                            let head_y = y - head_top;
-                            if bitmap_at(NYAN_FACE, head_x, head_y) > 0.5 {
-                                rgb(0.52, 0.52, 0.58)
-                            } else if bitmap_at(NYAN_CHEEKS, head_x, head_y) > 0.5 {
-                                rgb(1.0, 0.25, 0.25)
-                            } else if bitmap_at(NYAN_EYES, head_x, head_y) > 0.5 {
-                                rgb(1.0, 1.0, 1.0)
-                            } else {
-                                rgb(0.0, 0.0, 0.0)
-                            }
-                        } else if is_nyan_body {
-                            let nyan_x = column - nyan_left;
-                            let nyan_y = y - nyan_top;
-                            if bitmap_at(NYAN_FROSTING, nyan_x, nyan_y) > 0.5 {
-                                rgb(1.0, 0.42, 0.75)
-                            } else if bitmap_at(NYAN_SPRINKLES, nyan_x, nyan_y) > 0.5 {
-                                rgb(0.75, 0.0, 0.25)
-                            } else if bitmap_at(NYAN_CRUST, nyan_x, nyan_y) > 0.5 {
-                                rgb(1.0, 0.62, 0.25)
-                            } else if if tail_up {
-                                bitmap_at(NYAN_UP_FUR, nyan_x, nyan_y) > 0.5
-                            } else {
-                                bitmap_at(NYAN_DOWN_FUR, nyan_x, nyan_y) > 0.5
-                            } {
-                                rgb(0.52, 0.52, 0.58)
-                            } else {
-                                rgb(0.0, 0.0, 0.0)
-                            }
-                        } else if is_star {
-                            let turn = fract(progress * 14.0 + luck * 2000.0) - 0.5;
-                            let twinkle = 1.0 - 2.0 * abs(turn);
-                            rgb(twinkle, 0.95 * twinkle, 0.8 * twinkle)
-                        } else {
-                            rainbow
-                        };
-                        if in_winke || in_slogans { behind * 0.3 } else { behind }
-                    }
-                };
-                leds.set(column, row, color);
-            }
-        }
+        // From back to front
+        backdrop(&mut leds, progress);
+        knot(&mut leds, progress);
+        far_unicorn(&mut leds, progress);
+        nyan_cat(&mut leds, progress);
+        near_unicorn(&mut leds, progress);
+        slogans(&mut leds, progress);
+        winke_winke(&mut leds, progress);
+        winkekatze(&mut leds, progress);
+        sparkle(&mut leds, progress);
+        tv_glitch(&mut leds, progress);
         leds.show();
     }
 }
 
-const ALL_YOUR_LEDS: &[&str] = &[
-    ".###..#.....#...........#...#..###..#...#.####........#.....#####.####...####........###..####..#####.......####..#####.#......###..#...#..####.......#####..###........#...#..####",
-    "#...#.#.....#...........#...#.#...#.#...#.#...#.......#.....#.....#...#.#...........#...#.#...#.#...........#...#.#.....#.....#...#.##..#.#.............#...#...#.......#...#.#....",
-    "#...#.#.....#............#.#..#...#.#...#.#...#.......#.....#.....#...#.#...........#...#.#...#.#...........#...#.#.....#.....#...#.##..#.#.............#...#...#.......#...#.#....",
-    "#####.#.....#.............#...#...#.#...#.####........#.....####..#...#..###........#####.####..####........####..####..#.....#...#.#.#.#.#.###.........#...#...#.......#...#..###.",
-    "#...#.#.....#.............#...#...#.#...#.#.#.........#.....#.....#...#.....#.......#...#.#.#...#...........#...#.#.....#.....#...#.#..##.#...#.........#...#...#.......#...#.....#",
-    "#...#.#.....#.............#...#...#.#...#.#..#........#.....#.....#...#.....#.......#...#.#..#..#...........#...#.#.....#.....#...#.#..##.#...#.........#...#...#.......#...#.....#",
-    "#...#.#####.#####.........#....###...###..#...#.......#####.#####.####..####........#...#.#...#.#####.......####..#####.#####..###..#...#..###..........#....###.........###..####.",
+/// Waves of colour with a spinning vortex, which sends out shock waves.
+fn backdrop(leds: &mut Leds, progress: f32) {
+    let vortex_x = WIDTH as f32 * (0.1 + 0.8 * sway(progress * 2.0));
+    let vortex_y = HEIGHT as f32 * (0.2 + 0.6 * sway(progress * 3.0));
+    let shock_age = fract(progress * 12.0);
+    let shock_radius = 2.0 + shock_age * 40.0;
+    let shock_squared = shock_radius * shock_radius;
+    let shock_sharpness = 0.2 / shock_radius;
+    let shock_color = hex(0xffc0e0) * (1.4 * (1.0 - shock_age));
+
+    let drift = progress * 3.0;
+    let slanted_drift = progress * 4.0;
+
+    // Each step that is the same for all LEDs of a row happens only once per row.
+    for row in 0..HEIGHT {
+        let y = row as f32;
+        let from_y = y - vortex_y;
+        let row_bend = from_y * 0.0016;
+        let row_phase = y * 0.05 + drift;
+        let row_squared = from_y * from_y;
+        for column in 0..WIDTH {
+            let x = column as f32;
+            let from_x = x - vortex_x;
+            let mut color = vortex(from_x, from_y, progress).unwrap_or_else(|| {
+                let bend = from_x * row_bend;
+                let slanted = wave(x * 0.022 + bend - slanted_drift);
+                let crossing = wave(row_phase - bend);
+                hsv(bend + slanted * 0.22 + drift, 1.0, 0.45 * (slanted + crossing))
+            });
+
+            // Compares squares, because roots are slow.
+            let from_ring = abs(from_x * from_x + row_squared - shock_squared) * shock_sharpness;
+            if from_ring < 1.0 {
+                color += shock_color * (1.0 - from_ring);
+            }
+            leds.set(column, row, color);
+        }
+    }
+
+    // Twinkling stars
+    for star in 0..16 {
+        let luck = |seed: f32| random(star as f32, seed, 3.0);
+        let twinkle = 1.0 - zigzag(progress * 14.0 + luck(3.0));
+        let (x, y) = (luck(1.0) * WIDTH as f32, luck(2.0) * HEIGHT as f32);
+        leds.set(x as i32, y as i32, rgb(1.0, 0.95, 0.8) * twinkle);
+    }
+}
+
+/// Rainbow arms around a middle that is this far away, `None` between them.
+fn vortex(from_x: f32, from_y: f32, progress: f32) -> Option<Color> {
+    // Like a distance and an angle, but along a diamond instead of a circle, which is much faster.
+    let distance = abs(from_x) + abs(from_y) + 0.01;
+    if distance > VORTEX_SIZE {
+        return None;
+    }
+    let quarter = 0.25 * from_y / distance;
+    let angle = if from_x < 0.0 { 0.5 - quarter } else { quarter };
+    let is_arm = fract(angle * 3.0 + distance * 0.075 - progress * 14.0) < 0.55;
+    is_arm.then(|| hsv(angle + distance * 0.03 - progress * 7.0, 1.0, 0.9))
+}
+
+/// The Chaosknoten of the Chaos Computer Club.
+fn knot(leds: &mut Leds, progress: f32) {
+    let left = WIDTH - lap(progress * 2.0 + 0.7);
+    let top = (4.0 * zigzag(progress * 5.0)) as i32;
+    draw(leds, KNOT, left, top, false, |_, x, _| hsv(x * 0.03 - progress * 14.0, 1.0, 1.0));
+}
+
+fn far_unicorn(leds: &mut Leds, progress: f32) {
+    let left = WIDTH - lap(progress * 2.0 + 0.4);
+    let stride = fract(progress * 28.0);
+    let top = (8.0 * stride * (1.0 - stride)) as i32 - 1;
+    unicorn(leds, left, top, stride, true, rgb(0.5, 0.43, 0.72), 0.72, progress);
+}
+
+fn near_unicorn(leds: &mut Leds, progress: f32) {
+    let left = lap(progress * 4.0) - 34;
+    let stride = fract(progress * 33.0);
+    let top = 3 - (16.0 * stride * (1.0 - stride)) as i32;
+    unicorn(leds, left, top, stride, false, rgb(0.95, 0.95, 1.0), 1.0, progress);
+}
+
+/// `stride` goes from 0 to 1 with each leap.
+fn unicorn(
+    leds: &mut Leds,
+    left: i32,
+    top: i32,
+    stride: f32,
+    is_mirrored: bool,
+    coat: Color,
+    light: f32,
+    progress: f32,
+) {
+    let pose = if stride < 0.5 { UNICORN_GATHERED } else { UNICORN_STRETCHED };
+    draw(leds, pose, left, top, is_mirrored, |pixel, x, y| match pixel {
+        b'm' => hsv(y * 0.07 - x * 0.03 - progress * 28.0, 1.0, light),
+        b'h' => rgb(1.0, 0.7, 0.0) * light,
+        b'p' => rgb(1.0, 0.3, 0.55) * light,
+        b'w' => coat,
+        _ => BLACK,
+    });
+}
+
+fn nyan_cat(leds: &mut Leds, progress: f32) {
+    const RAINBOW_HUES: [f32; 6] = [0.0, 0.09, 0.18, 0.27, 0.6, 0.73];
+    let step = (progress * 84.0) as i32;
+    let left = lap(progress * 6.0) - 39;
+    let top = (6.0 * sway(progress * 5.0)) as i32 + step % 2;
+
+    for (stripe, hue) in (0..).zip(RAINBOW_HUES) {
+        let color = hsv(hue, 1.0, 1.0);
+        for x in -48..12 {
+            let ripple = ((x + 48) / 6 + step) % 2;
+            for y in (stripe * 5 + 1) / 2..(stripe * 5 + 6) / 2 {
+                leds.set(left + x, top + 1 - ripple + y, color);
+            }
+        }
+    }
+
+    let colors = |pixel, _, _| match pixel {
+        b'p' => rgb(1.0, 0.42, 0.75),
+        b'r' => rgb(0.75, 0.0, 0.25),
+        b'o' => rgb(1.0, 0.62, 0.25),
+        b'g' => GRAY_FUR,
+        b'w' => WHITE,
+        _ => BLACK,
+    };
+    let body = if step % 4 < 2 { NYAN_TAIL_UP } else { NYAN_TAIL_DOWN };
+    draw(leds, body, left, top, false, colors);
+    draw(leds, NYAN_HEAD, left + 21 + step / 2 % 2, top + 5 - (step + 1) / 2 % 2, false, colors);
+}
+
+/// Hopping letters along the bottom.
+fn slogans(leds: &mut Leds, progress: f32) {
+    let left = WIDTH - (progress * 416.0) as i32;
+    for (text, start) in [("ALL YOUR LEDS ARE BELONG TO US", 0), ("BE EXCELLENT TO EACH OTHER", 220)] {
+        ribbon(leds, text, left + start, HEIGHT - 10, |number| {
+            let is_up = fract(number * 0.15 + progress * 14.0) < 0.5;
+            (HEIGHT - if is_up { 9 } else { 8 }, TEXT_COLOR)
+        });
+    }
+}
+
+/// Rainbow letters that fly the other way along the top.
+fn winke_winke(leds: &mut Leds, progress: f32) {
+    let left = (fract(progress * 2.0) * 296.0) as i32 - 66;
+    ribbon(leds, "WINKE WINKE", left, 0, |number| {
+        let hop = 3.0 * wave(number * 0.18 - progress * 21.0);
+        (1 + hop as i32, hsv(number * 0.18 - progress * 14.0, 1.0, 1.0))
+    });
+}
+
+/// A lucky cat that waves and hops.
+fn winkekatze(leds: &mut Leds, progress: f32) {
+    let left = WIDTH - (fract(progress * 3.0) * 80.0) as i32;
+    let beat = fract(progress * 21.0) - 0.5;
+    let top = 4 - (4.0 * max(0.0, 1.0 - 9.0 * beat * beat)) as i32;
+    let is_paw_up = fract(progress * 28.0) < 0.5;
+    let fur = if (progress * 3.0) as i32 % 2 == 0 { WHITE_FUR } else { GOLD_FUR };
+    let pose = if is_paw_up { KATZE_PAW_UP } else { KATZE_PAW_DOWN };
+    draw(leds, pose, left, top, false, |pixel, x, y| match pixel {
+        b'f' => fur,
+        b'r' => rgb(0.9, 0.0, 0.05),
+        b'g' => rgb(1.0, 0.68, 0.0) * (0.5 + 0.5 * wave(progress * 28.0 - (x + y) * 0.06)),
+        b'p' => rgb(1.0, 0.35, 0.45),
+        _ => BLACK,
+    });
+}
+
+/// A small cross that flashes somewhere else each time.
+fn sparkle(leds: &mut Leds, progress: f32) {
+    let flash = progress * 84.0;
+    let burst = floor(flash);
+    let x = 2 + (random(burst, 1.0, 11.0) * (WIDTH - 5) as f32) as i32;
+    let y = 2 + (random(burst, 2.0, 12.0) * (HEIGHT - 5) as f32) as i32;
+    let color = hsv(random(burst, 3.0, 13.0), 0.4, 1.0);
+    let size = 3 - (3.0 * fract(flash)) as i32;
+    for away in 0..size {
+        for (x, y) in [(x - away, y), (x + away, y), (x, y - away), (x, y + away)] {
+            leds.set(x, y, color);
+        }
+    }
+}
+
+/// Now and then the picture slips like on an old tube: a tear rolls down, drags the lines around it sideways
+/// and leaves static.
+fn tv_glitch(leds: &mut Leds, progress: f32) {
+    let second = progress * 14.0;
+    let slip = fract(second) * 1.4;
+    if slip > 1.0 || random(floor(second), 1.0, 136.0) > 0.4 {
+        return;
+    }
+    let tear = slip * (HEIGHT as f32 + 16.0) - 8.0;
+    let tick = floor(progress * 420.0);
+    for y in 0..HEIGHT {
+        let torn = 1.0 - abs(y as f32 - tear) / 8.0;
+        if torn <= 0.0 {
+            continue;
+        }
+        let shift = (torn * torn * 16.0 + random(y as f32, tick, 2.0) * 4.0 - 2.0) as i32;
+        let line: [Color; WIDTH as usize] = core::array::from_fn(|x| leds.get((x as i32 + shift).rem_euclid(WIDTH), y));
+        for x in 0..WIDTH {
+            let grain = random(x as f32, y as f32, tick);
+            let is_snow = y % 2 == 1 || grain < torn * 0.4;
+            leds.set(x, y, if is_snow { WHITE * (torn * grain * 0.6) } else { line[x as usize] });
+        }
+    }
+}
+
+// Helpers
+
+/// Goes from 1 to 0 and back while `phase` goes up by 1.
+fn zigzag(phase: f32) -> f32 {
+    abs(2.0 * fract(phase) - 1.0)
+}
+
+/// Like `zigzag`, but turns around softly.
+fn sway(phase: f32) -> f32 {
+    smoothstep(0.0, 1.0, zigzag(phase))
+}
+
+/// Goes from 0 to 1 and back while `phase` goes up by 1. Two parabolas would make a sine, one is enough here.
+fn wave(phase: f32) -> f32 {
+    let along = fract(phase);
+    4.0 * along * (1.0 - along)
+}
+
+/// How far something moved on its way around, if it did that many laps.
+fn lap(laps: f32) -> i32 {
+    (fract(laps) * LAP) as i32
+}
+
+/// Draws a picture in which each character stands for a colour, and a dot for nothing.
+/// `color` gets the character and its place in the picture.
+fn draw(leds: &mut Leds, rows: &[&str], left: i32, top: i32, is_mirrored: bool, color: impl Fn(u8, f32, f32) -> Color) {
+    for (y, row) in (0..).zip(rows) {
+        for (x, pixel) in (0..).zip(row.bytes()) {
+            if pixel != b'.' {
+                let column = if is_mirrored { row.len() as i32 - 1 - x } else { x };
+                leds.set(left + column, top + y, color(pixel, x as f32, y as f32));
+            }
+        }
+    }
+}
+
+/// Writes a text of which each letter has its own height and colour, and darkens what is behind it.
+/// `style` gets the number of the letter.
+fn ribbon(leds: &mut Leds, text: &str, left: i32, top: i32, style: impl Fn(f32) -> (i32, Color)) {
+    for y in top..top + 11 {
+        for x in left..left + text_width(BIG, text) {
+            leds.set(x, y, leds.get(x, y) * 0.3);
+        }
+    }
+    let mut x = left;
+    for (number, letter) in text.split_inclusive(|_| true).enumerate() {
+        let (y, color) = style(number as f32);
+        leds.text(BIG, letter, x, y, color);
+        x += text_width(BIG, letter) + 1;
+    }
+}
+
+// Pictures
+
+const UNICORN_GATHERED: &[&str] = &[
+    "................................#.",
+    "..............................##h#",
+    "......................##..#..#hh#.",
+    "....................##mm##w##hh#..",
+    "...................#mmmmmww#hh#...",
+    "..................#mmmmmwwwwh#....",
+    ".................#mmmmmwwwwww#....",
+    "...###...........#mmmmwwww#www#...",
+    "..#mmm##........#mmmmmwwww#wwww#..",
+    ".#mmmmmm#.......#mmmmwwwwwwwwwww#.",
+    "#mmmmmmmm#######mmmmmwwwwwwwwppp#.",
+    "#mmmm#mmmwwwwwwwmmmmwwwwwwwwwppp#.",
+    "#mmm#.#wwwwwwwwwwmmmwwwww##wwww#..",
+    "#mmm#.#wwwwwwwwwwwmmwwwww#.####...",
+    "#mmmm##wwwwwwwwwwwwwwwwww#........",
+    ".#mmmm#wwwwwwwwwwwwwwwwww#........",
+    "..#mmm#wwwwwwwwwwwwwwwww#.........",
+    "...#mm#wwwwwwwwwwwwwwww##.........",
+    "...####wwwwww####wwwwwwww#........",
+    "....#..#wwwwwww#.#wwwwwww#........",
+    "........#wwwwwww#wwwwwww#.........",
+    ".........#www#wwpwwwwww#..........",
+    ".........#www##pppwwww#...........",
+    "..........#wwpp#ppww##............",
+    "...........#ppp##ppp#.............",
+    "............###..###..............",
 ];
 
-const BE_EXCELLENT: &[&str] = &[
-    "####..#####.......#####.#...#..####.#####.#.....#.....#####.#...#.#####.......#####..###........#####..###...####.#...#........###..#####.#...#.#####.####.",
-    "#...#.#...........#.....#...#.#.....#.....#.....#.....#.....##..#...#...........#...#...#.......#.....#...#.#.....#...#.......#...#...#...#...#.#.....#...#",
-    "#...#.#...........#......#.#..#.....#.....#.....#.....#.....##..#...#...........#...#...#.......#.....#...#.#.....#...#.......#...#...#...#...#.#.....#...#",
-    "####..####........####....#...#.....####..#.....#.....####..#.#.#...#...........#...#...#.......####..#####.#.....#####.......#...#...#...#####.####..####.",
-    "#...#.#...........#......#.#..#.....#.....#.....#.....#.....#..##...#...........#...#...#.......#.....#...#.#.....#...#.......#...#...#...#...#.#.....#.#..",
-    "#...#.#...........#.....#...#.#.....#.....#.....#.....#.....#..##...#...........#...#...#.......#.....#...#.#.....#...#.......#...#...#...#...#.#.....#..#.",
-    "####..#####.......#####.#...#..####.#####.#####.#####.#####.#...#...#...........#....###........#####.#...#..####.#...#........###....#...#...#.#####.#...#",
+const UNICORN_STRETCHED: &[&str] = &[
+    "................................#.",
+    "..............................##h#",
+    "......................##..#..#hh#.",
+    "....................##mm##w##hh#..",
+    "...................#mmmmmww#hh#...",
+    "..................#mmmmmwwwwh#....",
+    ".................#mmmmmwwwwww#....",
+    "...###...........#mmmmwwww#www#...",
+    "..#mmm##........#mmmmmwwww#wwww#..",
+    ".#mmmmmm#.......#mmmmwwwwwwwwwww#.",
+    "#mmmmmmmm#######mmmmmwwwwwwwwppp#.",
+    "#mmmm#mmmwwwwwwwmmmmwwwwwwwwwppp#.",
+    "#mmm#.#wwwwwwwwwwmmmwwwww##wwww#..",
+    "#mmm#.#wwwwwwwwwwwmmwwwww#.####...",
+    "#mmmm##wwwwwwwwwwwwwwwwww#........",
+    ".#mmmm#wwwwwwwwwwwwwwwwww#........",
+    "..#mmm#wwwwwwwwwwwwwwwww#.........",
+    "...#mm#wwwwwwwwwwwwwwww####.......",
+    "...#ww#wwwwww####wwwwwwwwww##.....",
+    "..#www#wwww##....#####wwwwwww##...",
+    ".#www#wwww#...........#wwww#wwp#..",
+    "#pww#www##.............##www#pp#..",
+    "#pp#www#.................#wwp##...",
+    ".##ppw#..................#ppp#....",
+    "..#pp#....................###.....",
+    "...##.............................",
 ];
 
-const KATZE_BLUSH: &[&str] = &[
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "..##............##..........",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
+const NYAN_TAIL_UP: &[&str] = &[
+    "...........#################.............",
+    "..........#ooooooooooooooooo#............",
+    ".........#ooopppppppppppppooo#...........",
+    "........#ooopppppprpprpppppooo#..........",
+    "........#oopprppppppppppppppoo#..........",
+    "..##....#ooppppppppppppppprpoo#..........",
+    ".#gg#...#ooppppppprpppppppppoo#..........",
+    ".#ggg#..#oopppprppppppppppppoo#..........",
+    "..#ggg#.#ooppppppppppprpppppoo#..........",
+    "...#ggg##oopppppppppppppppppoo#..........",
+    "....#ggg#ooprppppprpppppppppoo#..........",
+    ".....#gg#oopppppppppppppppppoo#..........",
+    "......###oopppprppppppppppppoo#..........",
+    "........#oooprpppppprppppppooo#..........",
+    ".........#ooopppppppppppppooo#...........",
+    ".........##ooooooooooooooooo#............",
+    "........#gg#################.###.........",
+    ".......#ggg#.#ggg#.....#ggg##ggg#........",
+    ".......#gg#..#gg#.......#gg#.#gg#........",
+    "........##....##.........##...##.........",
 ];
 
-const KATZE_DOWN_FUR: &[&str] = &[
-    "............................",
-    "..##............##..........",
-    "..#.#..........#.#..........",
-    "..#..#........#..#..........",
-    "..#..##########..#..........",
-    "..################..........",
-    ".##################.........",
-    ".####..######..####.........",
-    ".###.##.####.##.###...####..",
-    ".##################..######.",
-    ".#..#####..#####..#..####.#.",
-    ".#..###.#..#.###..#..######.",
-    "..######.##.######..#####.#.",
-    "...##############..#######..",
-    "..................#######...",
-    "...##..........#########....",
-    "..#######..###########......",
-    "..####......########........",
-    ".####........######.........",
-    ".###..........#####.........",
-    ".###..........#####.........",
-    ".###..........#####.........",
-    ".###..........#####.........",
-    ".###..........#####.........",
-    ".####........######.........",
-    "..#.#.......##.#.#..........",
-    "............................",
+const NYAN_TAIL_DOWN: &[&str] = &[
+    "...........#################.............",
+    "..........#ooooooooooooooooo#............",
+    ".........#ooopppppppppppppooo#...........",
+    "........#ooopppppprpprpppppooo#..........",
+    "........#oopprppppppppppppppoo#..........",
+    "........#ooppppppppppppppprpoo#..........",
+    "........#ooppppppprpppppppppoo#..........",
+    "........#oopppprppppppppppppoo#..........",
+    "........#ooppppppppppprpppppoo#..........",
+    ".....####oopppppppppppppppppoo#..........",
+    "...##ggg#ooprppppprpppppppppoo#..........",
+    "..#ggggg#oopppppppppppppppppoo#..........",
+    ".#gggg###oopppprppppppppppppoo#..........",
+    ".#gg##..#oooprpppppprppppppooo#..........",
+    "..##.....#ooopppppppppppppooo#...........",
+    "..........#ooooooooooooooooo#............",
+    ".........#g##################..###.......",
+    ".........#ggg#.#ggg#.....#ggg##ggg#......",
+    ".........#gg#..#gg#......#gg#.#gg#.......",
+    "..........##....##........##...##........",
 ];
 
-const KATZE_GOLD: &[&str] = &[
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    ".........##.................",
-    ".........##.................",
-    "............................",
-    "......######................",
-    ".....########...............",
-    ".....###..###...............",
-    ".....###..###...............",
-    ".....###..###...............",
-    ".....########...............",
-    "......######................",
-    "............................",
-    "............................",
-];
-
-const KATZE_PAW_DOWN: &[&str] = &[
-    "..##............##..........",
-    ".####..........####.........",
-    ".#####........#####.........",
-    ".##################.........",
-    ".##################.........",
-    ".##################.........",
-    "####################..####..",
-    "####################.######.",
-    "############################",
-    "############################",
-    "############################",
-    "############################",
-    ".###########################",
-    "..##########################",
-    "...########################.",
-    "..#######################...",
-    ".#######################....",
-    ".#####################......",
-    "####################........",
-    "####################........",
-    "####################........",
-    "####################........",
-    "####################........",
-    "####################........",
-    "####################........",
-    ".##################.........",
-    "..################..........",
+const NYAN_HEAD: &[&str] = &[
+    "..##........##..",
+    ".#gg#......#gg#.",
+    ".#ggg#....#ggg#.",
+    ".#gggg####gggg#.",
+    ".#gggggggggggg#.",
+    "#gggggggggggggg#",
+    "#ggw#gggggw#ggg#",
+    "#gg##ggg#g##ggg#",
+    "#grrgggggggggrr#",
+    "#grrg#gg#gg#grr#",
+    ".#ggg#######gg#.",
+    "..#gggggggggg#..",
+    "...##########...",
 ];
 
 const KATZE_PAW_UP: &[&str] = &[
     "..##............##..###.....",
-    ".####..........#########....",
-    ".#####........###########...",
-    ".#########################..",
-    ".#########################..",
-    ".#########################..",
-    "##########################..",
-    "##########################..",
-    "#########################...",
-    "#########################...",
-    "#########################...",
-    "#########################...",
-    ".########################...",
-    "..#######################...",
-    "...#####################....",
-    "..#####################.....",
-    ".#####################......",
-    ".####################.......",
-    "####################........",
-    "####################........",
-    "####################........",
-    "####################........",
-    "####################........",
-    "####################........",
-    "####################........",
-    ".##################.........",
+    ".#ff#..........#ff######....",
+    ".#frf#........#frf##fff##...",
+    ".#frrf########frrf#fffff##..",
+    ".#frrffffffffffrrf#f#f#f##..",
+    ".#ffffffffffffffff#fffff##..",
+    "#fffffffffffffffff#fffff##..",
+    "#ffff##ffffff##fff#fffff##..",
+    "#fff#ff#ffff#ff#fff#fff##...",
+    "#ffffffffffffffffff#fff##...",
+    "#f##fffffrrfffff##f#fff##...",
+    "#fppfff#f##f#fffpp#ffff##...",
+    ".#ffffff#ff#ffffff#ffff##...",
+    "..#ffffffffffffff#fffff##...",
+    "...#rrrrrrrrrrrr#fffff##....",
+    "..#ffrrrrggrrrrfffffff#.....",
+    ".#fffffffggffffffffff#......",
+    ".#ffff######ffffffff#.......",
+    "#ffff#gggggg#ffffff#........",
+    "#fff#gggggggg#fffff#........",
+    "#fff#ggg##ggg#fffff#........",
+    "#fff#ggg##ggg#fffff#........",
+    "#fff#ggg##ggg#fffff#........",
+    "#fff#gggggggg#fffff#........",
+    "#ffff#gggggg#ffffff#........",
+    ".#f#f#######ff#f#f#.........",
     "..################..........",
 ];
 
-const KATZE_RED: &[&str] = &[
-    "............................",
-    "............................",
-    "...#............#...........",
-    "...##..........##...........",
-    "...##..........##...........",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    ".........##.................",
-    "............................",
-    "............................",
-    "............................",
-    "....############............",
-    ".....####..####.............",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-    "............................",
-];
-
-const KATZE_UP_FUR: &[&str] = &[
-    "............................",
+const KATZE_PAW_DOWN: &[&str] = &[
     "..##............##..........",
-    "..#.#..........#.#..###.....",
-    "..#..#........#..#.#####....",
-    "..#..##########..#.#.#.#....",
-    "..################.#####....",
-    ".#################.#####....",
-    ".####..######..###.#####....",
-    ".###.##.####.##.###.###.....",
-    ".##################.###.....",
-    ".#..#####..#####..#.###.....",
-    ".#..###.#..#.###...####.....",
-    "..######.##.######.####.....",
-    "...##############.#####.....",
-    ".................#####......",
-    "...##..........#######......",
-    "..#######..##########.......",
-    "..####......########........",
-    ".####........######.........",
-    ".###..........#####.........",
-    ".###..........#####.........",
-    ".###..........#####.........",
-    ".###..........#####.........",
-    ".###..........#####.........",
-    ".####........######.........",
-    "..#.#.......##.#.#..........",
-    "............................",
+    ".#ff#..........#ff#.........",
+    ".#frf#........#frf#.........",
+    ".#frrf########frrf#.........",
+    ".#frrffffffffffrrf#.........",
+    ".#ffffffffffffffff#.........",
+    "#ffffffffffffffffff#..####..",
+    "#ffff##ffffff##ffff#.######.",
+    "#fff#ff#ffff#ff#fff###ffff##",
+    "#ffffffffffffffffff##ffffff#",
+    "#f##fffffrrfffff##f##ffff#f#",
+    "#fppfff#f##f#fffppf##ffffff#",
+    ".#ffffff#ff#ffffff##fffff#f#",
+    "..#ffffffffffffff##fffffff##",
+    "...#rrrrrrrrrrrr##fffffff##.",
+    "..#ffrrrrggrrrrfffffffff#...",
+    ".#fffffffggfffffffffff##....",
+    ".#ffff######ffffffff##......",
+    "#ffff#gggggg#ffffff#........",
+    "#fff#gggggggg#fffff#........",
+    "#fff#ggg##ggg#fffff#........",
+    "#fff#ggg##ggg#fffff#........",
+    "#fff#ggg##ggg#fffff#........",
+    "#fff#gggggggg#fffff#........",
+    "#ffff#gggggg#ffffff#........",
+    ".#f#f#######ff#f#f#.........",
+    "..################..........",
 ];
 
-const KNOT_WIRE: &[&str] = &[
+const KNOT: &[&str] = &[
     "................................",
     "..###############...............",
     ".##.............##..............",
@@ -675,471 +501,4 @@ const KNOT_WIRE: &[&str] = &[
     ".....................##..##.....",
     ".....................#..........",
     "................................",
-];
-
-const NYAN_CHEEKS: &[&str] = &[
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "..##.........##.",
-    "..##.........##.",
-    "................",
-    "................",
-    "................",
-];
-
-const NYAN_CRUST: &[&str] = &[
-    ".......................................",
-    "...........#################...........",
-    "..........###.............###..........",
-    ".........###...............###.........",
-    ".........##.................##.........",
-    ".........##.................##.........",
-    ".........##.................##.........",
-    ".........##.................##.........",
-    ".........##.................##.........",
-    ".........##.................##.........",
-    ".........##.................##.........",
-    ".........##.................##.........",
-    ".........##.................##.........",
-    ".........###...............###.........",
-    "..........###.............###..........",
-    "...........#################...........",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-];
-
-const NYAN_DOWN_FUR: &[&str] = &[
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".....###...............................",
-    "...#####...............................",
-    "..####.................................",
-    "..##...................................",
-    ".......................................",
-    ".......................................",
-    "..........#............................",
-    "..........###...###.......###..###.....",
-    "..........##....##........##...##......",
-    ".......................................",
-];
-
-const NYAN_EYES: &[&str] = &[
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "...#......#.....",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-];
-
-const NYAN_FACE: &[&str] = &[
-    "................",
-    "..##........##..",
-    "..###......###..",
-    "..####....####..",
-    "..############..",
-    ".##############.",
-    ".##..#####..###.",
-    ".##..###.#..###.",
-    ".#..#########...",
-    ".#..#.##.##.#...",
-    "..###.......##..",
-    "...##########...",
-    "................",
-];
-
-const NYAN_FROSTING: &[&str] = &[
-    ".......................................",
-    ".......................................",
-    ".............#############.............",
-    "............######.##.#####............",
-    "...........##.##############...........",
-    "...........###############.#...........",
-    "...........#######.#########...........",
-    "...........####.############...........",
-    "...........###########.#####...........",
-    "...........#################...........",
-    "...........#.#####.#########...........",
-    "...........#################...........",
-    "...........####.############...........",
-    "............#.######.######............",
-    ".............#############.............",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-];
-
-const NYAN_HEAD: &[&str] = &[
-    "..##........##..",
-    ".####......####.",
-    ".#####....#####.",
-    ".##############.",
-    ".##############.",
-    "################",
-    "################",
-    "################",
-    "################",
-    "################",
-    ".##############.",
-    "..############..",
-    "...##########...",
-];
-
-const NYAN_SPRINKLES: &[&str] = &[
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    "..................#..#.................",
-    ".............#.........................",
-    "..........................#............",
-    "..................#....................",
-    "...............#.......................",
-    "......................#................",
-    ".......................................",
-    "............#.....#....................",
-    ".......................................",
-    "...............#.......................",
-    ".............#......#..................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-];
-
-const NYAN_TAIL_DOWN: &[&str] = &[
-    "...........#################.............",
-    "..........###################............",
-    ".........#####################...........",
-    "........#######################..........",
-    "........#######################..........",
-    "........#######################..........",
-    "........#######################..........",
-    "........#######################..........",
-    "........#######################..........",
-    ".....##########################..........",
-    "...############################..........",
-    "..#############################..........",
-    ".##############################..........",
-    ".#####..#######################..........",
-    "..##.....#####################...........",
-    "..........###################............",
-    ".........####################..###.......",
-    ".........#####.#####.....##########......",
-    ".........####..####......####.####.......",
-    "..........##....##........##...##........",
-];
-
-const NYAN_TAIL_UP: &[&str] = &[
-    "...........#################.............",
-    "..........###################............",
-    ".........#####################...........",
-    "........#######################..........",
-    "........#######################..........",
-    "..##....#######################..........",
-    ".####...#######################..........",
-    ".#####..#######################..........",
-    "..#####.#######################..........",
-    "...############################..........",
-    "....###########################..........",
-    ".....##########################..........",
-    "......#########################..........",
-    "........#######################..........",
-    ".........#####################...........",
-    ".........####################............",
-    "........####################.###.........",
-    ".......#####.#####.....##########........",
-    ".......####..####.......####.####........",
-    "........##....##.........##...##.........",
-];
-
-const NYAN_UP_FUR: &[&str] = &[
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    "..##...................................",
-    "..###..................................",
-    "...###.................................",
-    "....###................................",
-    ".....###...............................",
-    "......##...............................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".......................................",
-    ".........##............................",
-    "........###...###.......###..###.......",
-    "........##....##.........##...##.......",
-    ".......................................",
-];
-
-const UNICORN_GATHERED: &[&str] = &[
-    "................................#.",
-    "..............................####",
-    "......................##..#..####.",
-    "....................############..",
-    "...................############...",
-    "..................############....",
-    ".................#############....",
-    "...###...........##############...",
-    "..######........################..",
-    ".########.......#################.",
-    "#################################.",
-    "#################################.",
-    "#####.##########################..",
-    "#####.####################.####...",
-    "##########################........",
-    ".#########################........",
-    "..#######################.........",
-    "...######################.........",
-    "...#######################........",
-    "....#..#########.#########........",
-    "........#################.........",
-    ".........###############..........",
-    ".........##############...........",
-    "..........############............",
-    "...........##########.............",
-    "............###..###..............",
-];
-
-const UNICORN_GATHERED_COAT: &[&str] = &[
-    "..................................",
-    "..................................",
-    "..................................",
-    "..........................#.......",
-    ".........................##.......",
-    "........................####......",
-    ".......................######.....",
-    "......................####.###....",
-    "......................####.####...",
-    ".....................###########..",
-    ".....................########.....",
-    ".........#######....#########.....",
-    ".......##########...#####..####...",
-    ".......###########..#####.........",
-    ".......##################.........",
-    ".......##################.........",
-    ".......#################..........",
-    ".......################...........",
-    ".......######....########.........",
-    "........#######...#######.........",
-    ".........#######.#######..........",
-    "..........###.##.######...........",
-    "..........###.....####............",
-    "...........##.....##..............",
-    "..................................",
-    "..................................",
-];
-
-const UNICORN_GATHERED_PINK: &[&str] = &[
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    ".............................###..",
-    ".............................###..",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "................#.................",
-    "...............###................",
-    ".............##.##................",
-    "............###..###..............",
-    "..................................",
-];
-
-const UNICORN_HORN: &[&str] = &[
-    "..................................",
-    "................................#.",
-    "..............................##..",
-    ".............................##...",
-    "............................##....",
-    "............................#.....",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-];
-
-const UNICORN_MANE: &[&str] = &[
-    "..................................",
-    "..................................",
-    "..................................",
-    "......................##..........",
-    "....................#####.........",
-    "...................#####..........",
-    "..................#####...........",
-    "..................####............",
-    "...###...........#####............",
-    "..######.........####.............",
-    ".########.......#####.............",
-    ".####.###.......####..............",
-    ".###.............###..............",
-    ".###..............##..............",
-    ".####.............................",
-    "..####............................",
-    "...###............................",
-    "....##............................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-];
-
-const UNICORN_STRETCHED: &[&str] = &[
-    "................................#.",
-    "..............................####",
-    "......................##..#..####.",
-    "....................############..",
-    "...................############...",
-    "..................############....",
-    ".................#############....",
-    "...###...........##############...",
-    "..######........################..",
-    ".########.......#################.",
-    "#################################.",
-    "#################################.",
-    "#####.##########################..",
-    "#####.####################.####...",
-    "##########################........",
-    ".#########################........",
-    "..#######################.........",
-    "...########################.......",
-    "...##########################.....",
-    "..###########....##############...",
-    ".##########...........##########..",
-    "##########.............#########..",
-    "########.................######...",
-    ".######..................#####....",
-    "..####....................###.....",
-    "...##.............................",
-];
-
-const UNICORN_STRETCHED_COAT: &[&str] = &[
-    "..................................",
-    "..................................",
-    "..................................",
-    "..........................#.......",
-    ".........................##.......",
-    "........................####......",
-    ".......................######.....",
-    "......................####.###....",
-    "......................####.####...",
-    ".....................###########..",
-    ".....................########.....",
-    ".........#######....#########.....",
-    ".......##########...#####..####...",
-    ".......###########..#####.........",
-    ".......##################.........",
-    ".......##################.........",
-    ".......#################..........",
-    ".......################...........",
-    "....##.######....##########.......",
-    "...###.####...........#######.....",
-    "..###.####.............####.##....",
-    "..##.###.................###......",
-    "....###...................##......",
-    ".....#............................",
-    "..................................",
-    "..................................",
-];
-
-const UNICORN_STRETCHED_PINK: &[&str] = &[
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    ".............................###..",
-    ".............................###..",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..................................",
-    "..............................#...",
-    ".#...........................##...",
-    ".##.........................#.....",
-    "...##.....................###.....",
-    "...##.............................",
-    "..................................",
-];
-
-const WINKE_WINKE: &[&str] = &[
-    "#...#.#####.#...#.#...#.#####.......#...#.#####.#...#.#...#.#####",
-    "#...#...#...##..#.#..#..#...........#...#...#...##..#.#..#..#....",
-    "#...#...#...##..#.#.#...#...........#...#...#...##..#.#.#...#....",
-    "#.#.#...#...#.#.#.##....####........#.#.#...#...#.#.#.##....####.",
-    "#.#.#...#...#..##.#.#...#...........#.#.#...#...#..##.#.#...#....",
-    "##.##...#...#..##.#..#..#...........##.##...#...#..##.#..#..#....",
-    "#...#.#####.#...#.#...#.#####.......#...#.#####.#...#.#...#.#####",
 ];
