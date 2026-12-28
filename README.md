@@ -1,26 +1,70 @@
+<div align="center">
+
+<img src="src/favicon.svg" alt="" width="112">
+
 # flickerbug
 
-<img src="src/favicon.svg" alt="flickerbug icon" width="96" align="right">
+**Write LED animations in Rust, together with your coding agent, and watch them run while you type.**
 
-An editor for LED panel and strip animations that you and your coding agent use together.
+[![License: MIT](https://img.shields.io/badge/license-MIT-ff3d9a)](LICENSE)
+![Rust](https://img.shields.io/badge/animations-Rust-ff3d9a)
+![ESP32-C3](https://img.shields.io/badge/firmware-ESP32--C3-ff3d9a)
+![MCP](https://img.shields.io/badge/agents-MCP-ff3d9a)
 
-You write a small Rust program in the browser, with completion, documentation and errors while you type.
-Your local agent does the same over MCP and can render the animation to look at its own work.
-The result exports as a Cargo project, ESP32-C3 firmware, MP4, WebM, GIF or lossless MKV.
+<a href="docs/demo.mp4">
+  <img src="docs/demo.webp" width="800"
+    alt="Editing an animation by hand and by an agent, then profiling it on the emulated chip">
+</a>
+
+[Watch the demo as a sharper video](docs/demo.mp4)
+
+</div>
+
+> [!WARNING]
+> **This project is heavily vibecoded and made for my personal use.**
+> Use it at your own risk.
+> Do not expect it to be maintained: issues and pull requests may never get an answer.
+> Feel free to fork it.
+
+## What it does
+
+- **Live editor.** Completion, documentation and compiler errors while you type, with the preview right next to it.
+- **Made for agents.** Your agent edits the same files over MCP and renders frames to look at its own work.
+- **Any shape.** Panels, or strips bent along any path, with up to 1,048,576 LEDs.
+- **A chip without the chip.** An emulated ESP32-C3 runs the real firmware in the browser, and a profiler shows
+  which lines are slow.
+- **Exports.** MP4, WebM, GIF, lossless MKV, a Cargo project or ESP32-C3 firmware.
+
+<div align="center">
+<img src="docs/electricity.webp" alt="Lightning that branches through a panel" height="200">
+<img src="docs/snowflake.webp" alt="Sparks running along a strip in the shape of a snowflake" height="200">
+<img src="docs/fire.webp" alt="A fire" height="200">
+<br>
+<img src="docs/robot-party.webp" alt="Robots dancing in the snow below a running text" width="800">
+</div>
+
+These are `electricity`, `snowflake`, `fire` and `robot-party` from [`animations`](animations).
+Each example there starts with a list of what it shows, and its comments explain why something is done that way.
+Start with `hello`, then `ring` and `fire`.
 
 ## Start
 
+You need [mise](https://mise.jdx.dev), which installs Node and Rust with everything else that is required.
+Exporting videos also needs `ffmpeg`.
+
 ```sh
+git clone https://github.com/faffeldt/flickerbug
+cd flickerbug
+mise trust
 mise dev
 ```
 
-This needs [mise](https://mise.jdx.dev), which installs Node and Rust with rust-analyzer and the targets for the browser and
-the chip.
-
 Open <http://localhost:4242>.
+The browser has to support WebGL 2 and WebAssembly JSPI, as Chrome and Edge do since version 137.
+
 Animations are Rust files in `animations`.
-The browser has to support WebAssembly JSPI, as Chrome and Edge do since version 137.
 Use `mise dev path/to/animations 5000` for another directory and port.
+flickerbug compiles and runs them on your computer, so only open animations that you trust.
 
 ## Connect an agent
 
@@ -31,6 +75,7 @@ claude mcp add --transport http flickerbug http://localhost:4242/mcp
 ```
 
 Any other agent that supports MCP over HTTP can use the same address.
+Then ask for something like "make a campfire with sparks for a 16 × 16 panel".
 
 | Tool | Purpose |
 | --- | --- |
@@ -42,13 +87,7 @@ Any other agent that supports MCP over HTTP can use the same address.
 
 Changes by the agent show up in the open editor at once, and Undo also reverts them.
 
-The left half of the editor has tabs for the code, a reference of everything an animation can use, the device it runs on
-and its speed there.
-The right half shows the preview.
-Square pixels, round pixels, glow and a diffuser change how the preview looks, in any combination.
-They stay in your browser and do not affect exports.
-
-## How an animation works
+## Write an animation
 
 An animation is a complete program with its own `main` and loop:
 
@@ -81,6 +120,9 @@ So a slow computer shows an animation slowly, but every frame is the same as in 
 Going back in time runs the program again from the start.
 If that takes too long it starts right there instead, without what it remembered.
 
+Square pixels, round pixels, glow and a diffuser change how the preview looks, in any combination.
+They stay in your browser and do not affect exports.
+
 ## Panels and strips
 
 `panel!(16, 16)` is a full panel, or a straight strip with a height of 1.
@@ -93,12 +135,7 @@ let mut leds = strips!(16, 8, [Strip { leds: 60, path: &[[0.0, 0.0], [15.0, 0.0]
 The editor shows strips twice: arranged, and as one straight line in the order of the data line.
 `spiral`, `snake`, `snowflake` and `strip-arch` are examples.
 
-The animations in `animations/` are also there to learn from.
-Each one starts with a list of what it shows, and its comments explain why something is done that way.
-Start with `hello`, then `ring` and `fire`.
-
 Up to 1,048,576 LEDs are possible, for example 1024 × 1024.
-The browser needs WebGL 2.
 
 ## Run on an emulated ESP32-C3
 
@@ -151,3 +188,8 @@ cargo build --release --target riscv32imc-unknown-none-elf
 The data line is pin 10, see `project/flickerbug/src/board/esp32c3.rs`.
 `println!` writes to the USB port there.
 For another chip, add a module next to that file.
+
+## License
+
+[MIT](LICENSE).
+The editor bundles CodeMirror and other packages under [their own MIT licenses](vendor/codemirror/LICENSES.txt).
