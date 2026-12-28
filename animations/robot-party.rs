@@ -1,209 +1,106 @@
+use core::f32::consts::TAU;
+
 use flickerbug::*;
 
 const LOOP_MS: u32 = 12000;
-const FAR_BRIGHTNESS: f32 = 0.45;
-const FAR_COLOR: Color = hex(0xff60b0);
-const FAR_SIZE: f32 = 0.6;
-const FAR_SPEED: f32 = 3.0;
-const FAR_SWAY: f32 = 0.5;
+const MESSAGE: &str = "HELLO FROM FLICKERBUG";
+const TEXT_COLOR: Color = hex(0x60f0ff);
+const ROBOTS: i32 = 5;
 const BEATS: f32 = 24.0;
 const COLOR_CYCLES: f32 = 3.0;
-const ROBOT_COUNT: f32 = 5.0;
-const NEAR_BRIGHTNESS: f32 = 1.0;
-const NEAR_COLOR: Color = hex(0xff2090);
-const NEAR_SIZE: f32 = 1.1;
-const NEAR_SPEED: f32 = 5.0;
-const NEAR_SWAY: f32 = 1.0;
-const TEXT_COLOR: Color = hex(0x60f0ff);
 
 fn main() {
     let mut leds = panel!(160, 24);
-    let width = leds.width as f32;
-    let height = leds.height as f32;
     loop {
-        let ms = millis() % LOOP_MS;
-        let progress = ms as f32 / LOOP_MS as f32;
-        let text_position = keyed(ms, &[(0, -125.0, Ease::Linear), (12000, 160.0, Ease::Linear)]);
-
-        for row in 0..leds.height {
-            for column in 0..leds.width {
-                let x = column as f32;
-                let y = row as f32;
-                let color = {
-                    let black = rgb(0.0, 0.0, 0.0);
-
-                    // Layer: text, dims what is behind it
-                    let is_text = y < 8.0 && y >= 1.0 && bitmap_at(MESSAGE, x - text_position, y - 1.0) == 1.0;
-                    if is_text {
-                        // `arc` is made of two parabolas and looks like a sine, `sin` itself is slow. The snow drifts
-                        // the same way.
-                        let turn = fract(x * (1.0 / 24.0) - progress * 12.0) - 0.5;
-                        let arc = turn * (16.0 * abs(turn) - 8.0);
-                        let shine = 0.75 + arc * (0.19375 + 0.05625 * abs(arc));
-                        TEXT_COLOR * shine
-                    } else {
-                        // Both snow layers start above the panel and end below it. `depth` is 0..1 on that way.
-                        let fall_height = height + 8.0;
-                        let depth = (y + 4.0) * (1.0 / fall_height);
-
-                        // Layer: near snow
-                        // One flake per column of cells. Whole falls per loop, so the end meets the start.
-                        let near_light = {
-                            let cell = floor(x * (1.0 / 9.0));
-                            let phase = random(cell, 1.0, 9.0);
-                            let luck = random(cell, 2.0, 9.0);
-                            let fallen = fract(
-                                phase
-                                    + if luck < 1.0 / 3.0 {
-                                        progress * floor(NEAR_SPEED)
-                                    } else if luck < 2.0 / 3.0 {
-                                        progress * (floor(NEAR_SPEED) + 1.0)
-                                    } else {
-                                        progress * (floor(NEAR_SPEED) + 2.0)
-                                    },
-                            );
-                            let from_y = depth - fallen;
-                            // Farther away the halo is darker than half a step of an LED.
-                            // 3.85 + brightness is just above ln(128 * brightness).
-                            let reach = NEAR_SIZE * (3.85 + NEAR_BRIGHTNESS);
-                            if abs(from_y) > reach / fall_height {
-                                0.0
-                            } else {
-                                let swing = phase + (fract(progress * 6.0) - 0.5);
-                                let turn = if swing < 0.5 { swing } else { swing - 1.0 };
-                                let arc = turn * (16.0 * abs(turn) - 8.0);
-                                let drift = arc * (0.775 + 0.225 * abs(arc)) * NEAR_SWAY;
-                                let from_x = x - (cell + 0.3 + 0.4 * random(cell, 3.0, 9.0)) * 9.0 - drift;
-                                let squared = from_x * from_x + from_y * from_y * (fall_height * fall_height);
-                                if squared > reach * reach {
-                                    0.0
-                                } else {
-                                    // exp(-4.0 * a) is about (1.0 - 0.966 * a + 0.333 * a * a) to the power of 4, and
-                                    // `exp` is slow too.
-                                    let a = sqrt(squared) * (0.25 / NEAR_SIZE);
-                                    let root = 1.0 - a * (0.966 - 0.333 * a);
-                                    let halo = 0.25 * (root * root) * (root * root);
-                                    // The same for exp(-8.0 * b), which is black from 6.0 on.
-                                    let b = squared * (0.125 / (NEAR_SIZE * NEAR_SIZE));
-                                    let glow = if b > 0.75 {
-                                        0.0
-                                    } else {
-                                        let root = 1.0 - b * (0.993 - 0.4217 * b);
-                                        let square = root * root;
-                                        (square * square) * (square * square)
-                                    };
-                                    glow + halo
-                                }
-                            }
-                        };
-
-                        // Layer: robots, in front of the far snow
-                        let spacing = width / ROBOT_COUNT;
-                        let margin = (spacing - 11.0) / 2.0;
-                        let is_robot_row = y >= height - 15.0;
-                        let robot = if is_robot_row { floor(x * (ROBOT_COUNT / width)) } else { 0.0 };
-                        let from_left = if is_robot_row { x - robot * spacing } else { -1.0 };
-                        let is_near_robot = from_left >= margin && from_left < margin + 11.0;
-                        let column = if is_near_robot { floor(from_left - margin) } else { 0.0 };
-
-                        // Even beats lean to one side, odd beats jump. Neighbours are one beat apart.
-                        let step = if is_near_robot { (floor(progress * BEATS) + robot) % 4.0 } else { 0.0 };
-                        let jumping = step == 1.0 || step == 3.0;
-                        let row = y - if jumping { height - 15.0 } else { height - 14.0 };
-                        let body = if !is_near_robot {
-                            0.0
-                        } else if jumping {
-                            bitmap_at(JUMP, column, row)
-                        } else if step == 0.0 {
-                            bitmap_at(LEAN, column, row)
-                        } else {
-                            bitmap_at(LEAN, 10.0 - column, row)
-                        };
-
-                        let behind = if body == 1.0 {
-                            // The same as `hsv` with full saturation, without the parts that are not needed then.
-                            let hue = 6.0 * fract(progress * COLOR_CYCLES + robot * (1.0 / ROBOT_COUNT));
-                            let red = clamp(abs(hue - 3.0) - 1.0, 0.0, 1.0);
-                            let green = clamp(2.0 - abs(hue - 2.0), 0.0, 1.0);
-                            let blue = clamp(2.0 - abs(hue - 4.0), 0.0, 1.0);
-                            rgb(red, green, blue) * (1.0 - 0.05 * row)
-                        } else if is_near_robot && bitmap_at(EYES, column, row) == 1.0 {
-                            rgb(1.0, 1.0, 1.0)
-                        } else {
-                            // Layer: far snow, like the near snow but smaller
-                            let far_light = {
-                                let cell = floor(x * (1.0 / 5.0));
-                                let phase = random(cell, 1.0, 5.0);
-                                let luck = random(cell, 2.0, 5.0);
-                                let fallen = fract(
-                                    phase
-                                        + if luck < 1.0 / 3.0 {
-                                            progress * floor(FAR_SPEED)
-                                        } else if luck < 2.0 / 3.0 {
-                                            progress * (floor(FAR_SPEED) + 1.0)
-                                        } else {
-                                            progress * (floor(FAR_SPEED) + 2.0)
-                                        },
-                                );
-                                let from_y = depth - fallen;
-                                let reach = FAR_SIZE * (3.85 + FAR_BRIGHTNESS);
-                                if abs(from_y) > reach / fall_height {
-                                    0.0
-                                } else {
-                                    let swing = phase + (fract(progress * 6.0) - 0.5);
-                                    let turn = if swing < 0.5 { swing } else { swing - 1.0 };
-                                    let arc = turn * (16.0 * abs(turn) - 8.0);
-                                    let drift = arc * (0.775 + 0.225 * abs(arc)) * FAR_SWAY;
-                                    let from_x = x - (cell + 0.3 + 0.4 * random(cell, 3.0, 5.0)) * 5.0 - drift;
-                                    let squared = from_x * from_x + from_y * from_y * (fall_height * fall_height);
-                                    if squared > reach * reach {
-                                        0.0
-                                    } else {
-                                        let a = sqrt(squared) * (0.25 / FAR_SIZE);
-                                        let root = 1.0 - a * (0.966 - 0.333 * a);
-                                        let halo = 0.25 * (root * root) * (root * root);
-                                        let b = squared * (0.125 / (FAR_SIZE * FAR_SIZE));
-                                        let glow = if b > 0.75 {
-                                            0.0
-                                        } else {
-                                            let root = 1.0 - b * (0.993 - 0.4217 * b);
-                                            let square = root * root;
-                                            (square * square) * (square * square)
-                                        };
-                                        glow + halo
-                                    }
-                                }
-                            };
-                            if far_light == 0.0 { black } else { (FAR_COLOR * FAR_BRIGHTNESS) * far_light }
-                        };
-
-                        let scene = if near_light == 0.0 {
-                            behind
-                        } else {
-                            behind + (NEAR_COLOR * NEAR_BRIGHTNESS) * near_light
-                        };
-                        if y < 8.0 {
-                            scene * 0.4
-                        } else if y < 9.0 {
-                            scene * 0.7
-                        } else {
-                            scene
-                        }
-                    }
-                };
-                leds.set(column, row, color);
-            }
-        }
+        let progress = (millis() % LOOP_MS) as f32 / LOOP_MS as f32;
+        leds.clear();
+        snow(&mut leds, progress, Snow { spacing: 5.0, size: 0.6, speed: 3.0, sway: 0.5, color: hex(0x732b4f) });
+        robots(&mut leds, progress);
+        snow(&mut leds, progress, Snow { spacing: 9.0, size: 1.1, speed: 5.0, sway: 1.0, color: hex(0xff2090) });
+        text(&mut leds, progress);
         leds.show();
     }
 }
 
-const EYES: &[&str] = &["...........", "...........", "....#.#...."];
+struct Snow {
+    /// LEDs from one flake to the next.
+    spacing: f32,
+    size: f32,
+    /// How often a flake falls per loop, some fall once or twice more.
+    speed: f32,
+    sway: f32,
+    color: Color,
+}
 
-const JUMP: &[&str] = &[
+fn snow(leds: &mut Leds, progress: f32, snow: Snow) {
+    // Darker than an LED can show from here on.
+    let reach = (snow.size * 4.0) as i32 + 1;
+    let flakes = (leds.width as f32 / snow.spacing) as i32 + 1;
+    for flake in 0..flakes {
+        let flake = flake as f32;
+        let phase = random(flake, 1.0, snow.spacing);
+        let speed = snow.speed + floor(random(flake, 2.0, snow.spacing) * 3.0);
+        let place = flake + 0.3 + 0.4 * random(flake, 3.0, snow.spacing);
+
+        // They start above the panel and end below it.
+        let x = place * snow.spacing + snow.sway * sin((progress * 6.0 + phase) * TAU);
+        let y = fract(progress * speed + phase) * (leds.height as f32 + 8.0) - 4.0;
+        for row in y as i32 - reach..=y as i32 + reach {
+            for column in x as i32 - reach..=x as i32 + reach {
+                let distance = hypot(column as f32 - x, row as f32 - y) / snow.size;
+                let light = exp(-distance * distance) + 0.25 * exp(-distance);
+                leds.add(column, row, snow.color * light);
+            }
+        }
+    }
+}
+
+fn robots(leds: &mut Leds, progress: f32) {
+    let spacing = leds.width / ROBOTS;
+    for robot in 0..ROBOTS {
+        let x = robot * spacing + (spacing - 11) / 2;
+        let y = leds.height - 14;
+        let color = hsv(progress * COLOR_CYCLES + robot as f32 / ROBOTS as f32, 1.0, 1.0);
+        // Left, jump, right, jump. Neighbours are one beat apart.
+        match ((progress * BEATS) as i32 + robot) % 4 {
+            0 => draw_robot(leds, &LEAN, x, y, color, false),
+            2 => draw_robot(leds, &LEAN, x, y, color, true),
+            _ => draw_robot(leds, &JUMP, x, y - 1, color, false),
+        }
+    }
+}
+
+fn draw_robot(leds: &mut Leds, rows: &[&str], x: i32, y: i32, color: Color, is_mirrored: bool) {
+    for (row, pixels) in (0..).zip(rows) {
+        for (column, pixel) in (0..).zip(pixels.bytes()) {
+            let column = if is_mirrored { 10 - column } else { column };
+            match pixel {
+                b'#' => leds.set(x + column, y + row, color * (1.0 - 0.05 * row as f32)),
+                b'o' => leds.set(x + column, y + row, WHITE),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Runs to the right along the top and shines in waves. What is behind it gets darker.
+fn text(leds: &mut Leds, progress: f32) {
+    let width = text_width(BIG, MESSAGE);
+    let left = (progress * (leds.width + width) as f32) as i32 - width;
+    for x in 0..leds.width {
+        let shine = 0.75 + 0.25 * sin((x as f32 / 24.0 - progress * 12.0) * TAU);
+        for y in 0..8 {
+            let is_lit = text_at(BIG, MESSAGE, (x - left) as f32, (y - 1) as f32) > 0.0;
+            let color = if is_lit { TEXT_COLOR * shine } else { leds.get(x, y) * 0.4 };
+            leds.set(x, y, color);
+        }
+    }
+}
+
+const JUMP: [&str; 13] = [
     ".....#.....",
     "...#####...",
-    "...#.#.#...",
+    "...#o#o#...",
     "...#####...",
     "#....#....#",
     "##.#####.##",
@@ -216,10 +113,10 @@ const JUMP: &[&str] = &[
     ".##.....##.",
 ];
 
-const LEAN: &[&str] = &[
+const LEAN: [&str; 14] = [
     ".....#.....",
     "...#####...",
-    "...#.#.#...",
+    "...#o#o#...",
     "...#####...",
     "#....#.....",
     "##.#####...",
@@ -231,14 +128,4 @@ const LEAN: &[&str] = &[
     "...#...#...",
     "..##...#...",
     ".......##..",
-];
-
-const MESSAGE: &[&str] = &[
-    "#...#.#####.#.....#......###........#####.####...###..#...#.......#####.#.....#####..####.#...#.#####.####..####..#...#..####",
-    "#...#.#.....#.....#.....#...#.......#.....#...#.#...#.##.##.......#.....#.......#...#.....#..#..#.....#...#.#...#.#...#.#....",
-    "#...#.#.....#.....#.....#...#.......#.....#...#.#...#.#.#.#.......#.....#.......#...#.....#.#...#.....#...#.#...#.#...#.#....",
-    "#####.####..#.....#.....#...#.......####..####..#...#.#.#.#.......####..#.......#...#.....##....####..####..####..#...#.#.###",
-    "#...#.#.....#.....#.....#...#.......#.....#.#...#...#.#...#.......#.....#.......#...#.....#.#...#.....#.#...#...#.#...#.#...#",
-    "#...#.#.....#.....#.....#...#.......#.....#..#..#...#.#...#.......#.....#.......#...#.....#..#..#.....#..#..#...#.#...#.#...#",
-    "#...#.#####.#####.#####..###........#.....#...#..###..#...#.......#.....#####.#####..####.#...#.#####.#...#.####...###...####",
 ];

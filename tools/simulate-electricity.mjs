@@ -102,27 +102,24 @@ function strike(edge, seed) {
   return leds;
 }
 
-/** Splits numbers into one picture per bit, all strikes next to each other. */
-function bitmaps(name, strikes, bits, number) {
-  const highest = 2 ** bits - 1;
-  return Array.from({ length: bits }, (_, i) => {
-    const bit = 2 ** (bits - 1 - i);
-    const rows = Array.from({ length: LEDS }, (_, y) =>
-      strikes
-        .flatMap((leds) => leds.slice(y * LEDS, (y + 1) * LEDS))
-        .map((led) => (Math.round(number(led) * highest) & bit ? "#" : "."))
-        .join(""),
-    );
-    return `\nconst ${name}_${bit}: &[&str] = &[\n${rows.map((row) => `    "${row}",\n`).join("")}];\n`;
-  });
+/** Draws all strikes next to each other, with a character per LED or a dot where nothing gets. */
+function bitmap(name, strikes, digit) {
+  const rows = Array.from({ length: LEDS }, (_, y) =>
+    strikes
+      .flatMap((leds) => leds.slice(y * LEDS, (y + 1) * LEDS))
+      .map((led) => (led.creep ? digit(led) : "."))
+      .join(""),
+  );
+  return `\nconst ${name}: &[&str] = &[\n${rows.map((row) => `    r"${row}",\n`).join("")}];\n`;
 }
 
+const character = (number) => String.fromCharCode("0".charCodeAt(0) + Math.round(number));
 const strikes = EDGES.map((edge, i) => strike(edge, i + 1));
-const pictures = [
-  ...bitmaps("ARRIVAL", strikes, 6, ({ arrival }) => arrival),
-  // The animation squares this. Lit LEDs have at least 8, so CREEP_8 alone tells which ones are.
-  ...bitmaps("CREEP", strikes, 4, ({ creep }) => Math.sqrt(creep)),
-  ...bitmaps("DIRECT", strikes, 1, ({ direct }) => direct),
+const bitmaps = [
+  bitmap("ARRIVAL", strikes, ({ arrival }) => character(arrival * 63)),
+  // The animation squares this.
+  bitmap("BRIGHTNESS", strikes, ({ creep }) => character(Math.sqrt(creep) * 15)),
+  bitmap("DIRECT", strikes, ({ direct }) => (direct ? "#" : ".")),
 ];
-const [animation] = readFileSync(FILE, "utf8").split("\nconst ARRIVAL_32:");
-writeFileSync(FILE, `${animation}${pictures.join("")}`);
+const [animation] = readFileSync(FILE, "utf8").split("\nconst ARRIVAL:");
+writeFileSync(FILE, `${animation}${bitmaps.join("")}`);
