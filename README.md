@@ -41,9 +41,14 @@
 <img src="docs/fire.webp" alt="A fire" height="200">
 <br>
 <img src="docs/robot-party.webp" alt="Robots dancing in the snow below a running text" width="800">
+<br>
+<a href="docs/lofi-beamer.webm">
+  <img src="docs/lofi-beamer.webp" alt="A fox with headphones yawns at its laptop and wakes the cat" width="800">
+</a>
 </div>
 
-These are `electricity`, `snowflake`, `fire` and `robot-party` from [`animations`](animations).
+These are `electricity`, `snowflake`, `fire`, `robot-party` and `lofi-beamer` from [`animations`](animations).
+The last one is also a [video that loops](docs/lofi-beamer.webm), made for a projector.
 Each example there starts with a list of what it shows, and its comments explain why something is done that way.
 Start with `hello`, then `ring` and `fire`.
 
