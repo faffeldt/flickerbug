@@ -11,12 +11,14 @@ The result exports as plain `no_std` Rust, MP4, WebM, GIF or lossless MKV.
 ## Start
 
 ```sh
-cargo run --release
+mise dev
 ```
+
+This needs [mise](https://mise.jdx.dev), which installs Rust with the target for the chip, and Node.
 
 Open <http://localhost:4242>.
 Animations are TOML files in `animations`.
-Use `cargo run --release -- path/to/animations 5000` for another directory and port.
+Use `mise dev path/to/animations 5000` for another directory and port.
 
 ## Connect an agent
 
@@ -76,7 +78,7 @@ The browser needs WebGL 2 and draws them on the GPU.
 Pick "Emulated ESP32-C3" in the preview to see what a real chip would make of the animation.
 flickerbug then compiles the Rust export to firmware, and the browser runs its machine code instruction by instruction.
 The LEDs show what arrives at the data line, so frame rate and colours are those of the firmware.
-This needs the compiler for the chip once:
+`mise dev` installs the compiler for the chip, without mise you need it once:
 
 ```sh
 rustup target add riscv32imc-unknown-none-elf
