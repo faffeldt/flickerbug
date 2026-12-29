@@ -102,7 +102,7 @@ fn main() {
         blinkenlights(leds, pose.power, progress);
         steam(leds, 43, 72, progress);
         ticker(leds, 22, 138, 9, progress);
-        leds.text(SMALL, NOTE, 107, 1, PAPER * 0.8);
+        note(leds, 107, 1);
         leds.show();
     }
 }
@@ -325,18 +325,13 @@ fn slit(leds: &mut Leds) {
     rect(leds, left, GROUND + 3, width, 1, INK);
 }
 
-/// They go into the wall before the note starts.
-const PIPES_END: i32 = 103;
-
 fn pipes(leds: &mut Leds) {
     for (y, color) in [(0, hex(0x9c5c4c)), (3, hex(0x5c7088))] {
-        rect(leds, 0, y, PIPES_END, 2, color);
-        rect(leds, 0, y + 2, PIPES_END, 1, INK);
-        for x in (12 + y * 5..PIPES_END).step_by(44) {
+        rect(leds, 0, y, WIDTH, 2, color);
+        rect(leds, 0, y + 2, WIDTH, 1, INK);
+        for x in (12 + y * 5..WIDTH).step_by(44) {
             rect(leds, x, y, 3, 2, color * 1.5);
         }
-        rect(leds, PIPES_END - 3, y, 3, 2, color * 1.5);
-        rect(leds, PIPES_END, y, 1, 3, INK);
     }
 }
 
@@ -599,6 +594,16 @@ fn steam(leds: &mut Leds, x: i32, bottom: i32, progress: f32) {
             leds.add(left + whole(1.4 * sin(wave * TAU)) as i32, bottom - y, PAPER * (0.5 * light));
         }
     }
+}
+
+/// Dims what is behind the text, so it stays readable on the pipes.
+fn note(leds: &mut Leds, left: i32, top: i32) {
+    for y in top - 1..top + 6 {
+        for x in left - 2..left + text_width(SMALL, NOTE) + 2 {
+            leds.set(x, y, leds.get(x, y) * 0.4);
+        }
+    }
+    leds.text(SMALL, NOTE, left, top, PAPER);
 }
 
 // The ticker
