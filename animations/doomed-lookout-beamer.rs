@@ -20,6 +20,7 @@ const LOOP_MS: u32 = BEATS as u32 * 60_000 / BEATS_PER_MINUTE;
 /// The times in `Pose` are for a loop this long, another tempo stretches them.
 const STORY_MS: f32 = 64_000.0;
 
+const NOTE: &str = "AI SLOPINATED";
 const TICKER_TEXT: &str = "WE ARE DOOMED      *      ";
 /// How far it runs until it starts again. Longer than the text, so the end of the text is a pause.
 const TICKER_PERIOD: i32 = 160;
@@ -84,8 +85,8 @@ fn main() {
         table(leds, 73);
         gadgets(leds);
         mug(leds, 41, 74);
-        mate(leds, 113, 62);
-        mate(leds, 121, 64);
+        mate(leds, 113, 56);
+        mate(leds, 121, 58);
         laptop(leds);
 
         // Layer: light, first what falls on things and then what shines itself
@@ -101,6 +102,7 @@ fn main() {
         blinkenlights(leds, pose.power, progress);
         steam(leds, 43, 72, progress);
         ticker(leds, 22, 138, 8, progress);
+        leds.text(SMALL, NOTE, 108, 79, PAPER * 0.8);
         leds.show();
     }
 }

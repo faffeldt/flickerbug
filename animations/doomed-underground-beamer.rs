@@ -17,6 +17,7 @@ const BEATS_PER_MINUTE: u32 = 75;
 const BEATS: f32 = 80.0;
 const LOOP_MS: u32 = BEATS as u32 * 60_000 / BEATS_PER_MINUTE;
 
+const NOTE: &str = "AI SLOPINATED";
 const TICKER_TEXT: &str = "WE ARE DOOMED      *      ";
 /// How far it runs until it starts again. Longer than the text, so the end of the text is a pause.
 const TICKER_PERIOD: i32 = 160;
@@ -91,6 +92,7 @@ fn main() {
         screens(leds, progress);
         dust(leds, danger, progress);
         ticker(leds, 36, 142, 41, progress);
+        leds.text(SMALL, NOTE, 2, 1, PAPER * 0.8);
         leds.show();
     }
 }
