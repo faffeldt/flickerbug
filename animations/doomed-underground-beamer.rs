@@ -47,9 +47,9 @@ const EYE: Color = hex(0xff2818);
 const WOOD: Color = hex(0x9a5a3c);
 const METAL: Color = hex(0x6a7090);
 
-const GROUND: i32 = 34;
-const ROOM_TOP: i32 = 41;
-const ROOM_BOTTOM: i32 = 83;
+const GROUND: i32 = 32;
+const ROOM_TOP: i32 = 39;
+const ROOM_BOTTOM: i32 = 81;
 const ROOM_LEFT: i32 = 12;
 const ROOM_RIGHT: i32 = 148;
 
@@ -64,35 +64,35 @@ fn main() {
 
         // Layer: surface
         sky(leds, 0, GROUND, hex(0x401878), hex(0xff7090));
-        fill(leds, &Path::ellipse([76.0, 10.0], 8.0, 8.0), hex(0xffb060));
-        glow(leds, [76.0, 10.0], 18.0, hex(0x804020));
-        skyline(leds, 0, WIDTH, 16, hex(0x9c3878), 6.0, progress);
-        skyline(leds, 0, WIDTH, 23, hex(0x481858), 7.0, progress);
-        drone(leds, 4, 2.0, 0.1, progress);
-        drone(leds, 11, -3.0, 0.45, progress);
-        billboard(leds, 89, 6, progress);
+        fill(leds, &Path::ellipse([76.0, 8.0], 8.0, 8.0), hex(0xffb060));
+        glow(leds, [76.0, 8.0], 18.0, hex(0x804020));
+        skyline(leds, 0, WIDTH, 14, hex(0x9c3878), 6.0, progress);
+        skyline(leds, 0, WIDTH, 21, hex(0x481858), 7.0, progress);
+        drone(leds, 3, 2.0, 0.1, progress);
+        drone(leds, 9, -3.0, 0.45, progress);
+        billboard(leds, 89, 4, progress);
         for walker in &walkers {
             walker.draw(leds);
         }
-        drone(leds, 7, 4.0, 0.8, progress);
+        drone(leds, 5, 4.0, 0.8, progress);
 
         // Layer: below the ground
         earth(leds);
         room(leds);
-        bed(leds, 34, 60);
+        bed(leds, 34, 58);
         desk(leds);
-        small_frog(leds, 66, 52, danger, progress);
-        rack(leds, 122, 59, 12, 22, progress);
+        small_frog(leds, 66, 50, danger, progress);
+        rack(leds, 122, 57, 12, 22, progress);
         shelf(leds);
 
         // Layer: light, first what falls on things and then what shines itself
         let lamps =
-            [([90.0, 50.0], 44.0, hex(0xff3038)), ([42.0, 66.0], 24.0, hex(0xffa050)), ([92.0, 68.0], 20.0, TEAL)];
+            [([90.0, 48.0], 44.0, hex(0xff3038)), ([42.0, 64.0], 24.0, hex(0xffa050)), ([92.0, 66.0], 20.0, TEAL)];
         light(leds, hex(0x8c84ac), &lamps);
         screens(leds, progress);
         dust(leds, danger, progress);
-        ticker(leds, 36, 142, 41, progress);
-        leds.text(SMALL, NOTE, 2, 1, PAPER * 0.8);
+        ticker(leds, 36, 142, 39, progress);
+        leds.text(SMALL, NOTE, 107, 84, PAPER * 0.8);
         leds.show();
     }
 }
@@ -181,7 +181,7 @@ impl Walker {
 
     fn draw(&self, leds: &mut Leds) {
         let x = whole(self.x);
-        let y = 13.0 + whole(0.7 * sin(self.clock * 3.0 * TAU));
+        let y = 11.0 + whole(0.7 * sin(self.clock * 3.0 * TAU));
         // Its light searches the ground.
         let sweep = 4.0 * sin(self.clock * TAU / 2.0);
         let ground = GROUND as f32;
@@ -217,9 +217,9 @@ impl Walker {
 // Below the ground
 
 fn earth(leds: &mut Leds) {
-    for y in 32..HEIGHT {
+    for y in 30..HEIGHT {
         for x in 0..WIDTH {
-            let surface = 33 + (noise(x as f32 * 0.12, 0.0, 2.0) * 2.0) as i32;
+            let surface = 31 + (noise(x as f32 * 0.12, 0.0, 2.0) * 2.0) as i32;
             if y >= surface {
                 let stone = random(floor(x as f32 / 2.0), y as f32, 3.0) > 0.93;
                 let color = if y == surface { hex(0x6c4058) } else { hex(0x3c2438) };
@@ -228,25 +228,25 @@ fn earth(leds: &mut Leds) {
         }
     }
     // What the machines were made from.
-    leds.draw(SKULL, 149, 60, hex(0xb69d93));
-    leds.draw(BONE, 2, 66, hex(0xb69d93));
+    leds.draw(SKULL, 149, 58, hex(0xb69d93));
+    leds.draw(BONE, 2, 64, hex(0xb69d93));
 }
 
 fn room(leds: &mut Leds) {
-    rect(leds, ROOM_LEFT - 4, ROOM_TOP - 4, ROOM_RIGHT - ROOM_LEFT + 8, ROOM_BOTTOM - ROOM_TOP + 8, INK);
-    rect(leds, ROOM_LEFT - 3, ROOM_TOP - 3, ROOM_RIGHT - ROOM_LEFT + 6, ROOM_BOTTOM - ROOM_TOP + 6, hex(0x74789c));
-    rect(leds, 16, 30, 16, 14, INK);
-    rect(leds, 17, 31, 14, 13, hex(0x74789c));
+    rect(leds, ROOM_LEFT - 4, ROOM_TOP - 4, ROOM_RIGHT - ROOM_LEFT + 8, ROOM_BOTTOM - ROOM_TOP + 7, INK);
+    rect(leds, ROOM_LEFT - 3, ROOM_TOP - 3, ROOM_RIGHT - ROOM_LEFT + 6, ROOM_BOTTOM - ROOM_TOP + 5, hex(0x74789c));
+    rect(leds, 16, 28, 16, 14, INK);
+    rect(leds, 17, 29, 14, 13, hex(0x74789c));
     for y in ROOM_TOP..ROOM_BOTTOM {
         for x in ROOM_LEFT..ROOM_RIGHT {
             let is_joint = (y - ROOM_TOP) % 10 == 9 || (x + (y - ROOM_TOP) / 10 * 9) % 18 == 0;
             leds.set(x, y, if is_joint { hex(0x3c3458) } else { hex(0x4c4470) });
         }
     }
-    rect(leds, 20, 33, 8, 11, hex(0x2c2444));
-    rect(leds, 15, 29, 18, 2, METAL);
-    rect(leds, 22, 27, 4, 2, INK);
-    ladder(leds, 20, 33, ROOM_BOTTOM);
+    rect(leds, 20, 31, 8, 11, hex(0x2c2444));
+    rect(leds, 15, 27, 18, 2, METAL);
+    rect(leds, 22, 25, 4, 2, INK);
+    ladder(leds, 20, 31, ROOM_BOTTOM);
     rect(leds, ROOM_LEFT, ROOM_BOTTOM - 2, ROOM_RIGHT - ROOM_LEFT, 2, hex(0x70506c));
 }
 
@@ -271,11 +271,11 @@ fn bed(leds: &mut Leds, x: i32, y: i32) {
 }
 
 fn desk(leds: &mut Leds) {
-    rect(leds, 86, 71, 33, 2, WOOD * 1.2);
-    rect(leds, 88, 73, 2, 8, WOOD * 0.7);
-    rect(leds, 115, 73, 2, 8, WOOD * 0.7);
-    crt(leds, 90, 58, 21, 13);
-    crt(leds, 109, 60, 10, 11);
+    rect(leds, 86, 69, 33, 2, WOOD * 1.2);
+    rect(leds, 88, 71, 2, 8, WOOD * 0.7);
+    rect(leds, 115, 71, 2, 8, WOOD * 0.7);
+    crt(leds, 90, 56, 21, 13);
+    crt(leds, 109, 58, 10, 11);
 }
 
 fn crt(leds: &mut Leds, x: i32, y: i32, width: i32, height: i32) {
@@ -302,13 +302,13 @@ fn rack(leds: &mut Leds, x: i32, y: i32, width: i32, height: i32, progress: f32)
 }
 
 fn shelf(leds: &mut Leds) {
-    rect(leds, 135, 62, 12, 1, WOOD);
-    rect(leds, 135, 71, 12, 1, WOOD);
+    rect(leds, 135, 60, 12, 1, WOOD);
+    rect(leds, 135, 69, 12, 1, WOOD);
     for (i, color) in [GREEN, ORANGE, GREEN, TEAL].into_iter().enumerate() {
-        rect(leds, 136 + i as i32 * 3, 58, 2, 4, color);
-        rect(leds, 136 + i as i32 * 3, 67, 2, 4, [PINK, YELLOW, LILAC, ORANGE][i]);
-        rect(leds, 136 + i as i32 * 3, 74, 2, 7, hex(0xc87828));
-        rect(leds, 136 + i as i32 * 3, 73, 2, 1, PAPER);
+        rect(leds, 136 + i as i32 * 3, 56, 2, 4, color);
+        rect(leds, 136 + i as i32 * 3, 65, 2, 4, [PINK, YELLOW, LILAC, ORANGE][i]);
+        rect(leds, 136 + i as i32 * 3, 72, 2, 7, hex(0xc87828));
+        rect(leds, 136 + i as i32 * 3, 71, 2, 1, PAPER);
     }
 }
 
@@ -381,14 +381,14 @@ fn light(leds: &mut Leds, base: Color, lamps: &[(Position, f32, Color)]) {
 
 fn screens(leds: &mut Leds, progress: f32) {
     let flicker = 0.85 + 0.3 * noise(20.0 * sin(progress * TAU), 20.0 * cos(progress * TAU), 0.0);
-    glow(leds, [96.0, 64.0], 13.0, GREEN * (0.4 * flicker));
-    rect(leds, 92, 60, 16, 7, DARK);
-    leds.text(SMALL, "40C3", 93, 61, GREEN);
+    glow(leds, [96.0, 62.0], 13.0, GREEN * (0.4 * flicker));
+    rect(leds, 92, 58, 16, 7, DARK);
+    leds.text(SMALL, "40C3", 93, 59, GREEN);
     // A prompt that fills up, on the small screen
-    rect(leds, 111, 62, 6, 5, DARK * 2.0);
+    rect(leds, 111, 60, 6, 5, DARK * 2.0);
     let typed = (fract(progress * 20.0) * 12.0) as i32;
-    rect(leds, 111, 63, min(typed as f32, 6.0) as i32, 1, PINK);
-    rect(leds, 111, 65, max(typed as f32 - 6.0, 0.0) as i32, 1, PINK);
+    rect(leds, 111, 61, min(typed as f32, 6.0) as i32, 1, PINK);
+    rect(leds, 111, 63, max(typed as f32 - 6.0, 0.0) as i32, 1, PINK);
 }
 
 /// Falls from the ceiling while something heavy walks above.

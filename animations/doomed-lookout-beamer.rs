@@ -85,8 +85,8 @@ fn main() {
         table(leds, 73);
         gadgets(leds);
         mug(leds, 41, 74);
-        mate(leds, 113, 56);
-        mate(leds, 121, 58);
+        mate(leds, 113, 62);
+        mate(leds, 121, 64);
         laptop(leds);
 
         // Layer: light, first what falls on things and then what shines itself
@@ -101,8 +101,8 @@ fn main() {
         screen_light(leds, &pose, progress);
         blinkenlights(leds, pose.power, progress);
         steam(leds, 43, 72, progress);
-        ticker(leds, 22, 138, 8, progress);
-        leds.text(SMALL, NOTE, 108, 79, PAPER * 0.8);
+        ticker(leds, 22, 138, 9, progress);
+        leds.text(SMALL, NOTE, 107, 1, PAPER * 0.8);
         leds.show();
     }
 }
@@ -325,13 +325,18 @@ fn slit(leds: &mut Leds) {
     rect(leds, left, GROUND + 3, width, 1, INK);
 }
 
+/// They go into the wall before the note starts.
+const PIPES_END: i32 = 103;
+
 fn pipes(leds: &mut Leds) {
     for (y, color) in [(0, hex(0x9c5c4c)), (3, hex(0x5c7088))] {
-        rect(leds, 0, y, WIDTH, 2, color);
-        rect(leds, 0, y + 2, WIDTH, 1, INK);
-        for x in (12 + y * 5..WIDTH).step_by(44) {
+        rect(leds, 0, y, PIPES_END, 2, color);
+        rect(leds, 0, y + 2, PIPES_END, 1, INK);
+        for x in (12 + y * 5..PIPES_END).step_by(44) {
             rect(leds, x, y, 3, 2, color * 1.5);
         }
+        rect(leds, PIPES_END - 3, y, 3, 2, color * 1.5);
+        rect(leds, PIPES_END, y, 1, 3, INK);
     }
 }
 
